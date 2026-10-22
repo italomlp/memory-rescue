@@ -1,4 +1,4 @@
-# Memory Rescue 0.1.1 — Ubuntu trial
+# Memory Rescue 0.1.2 — Ubuntu trial
 
 A small Rust memory-pressure controller with a resident GTK4 recovery dialog. All eligible applications follow the same memory-based ranking; no browser/agent priorities or name-based protection lists are built in. Existing AI/Vivaldi/ZRAM settings are not changed.
 
@@ -16,7 +16,7 @@ mise install
 mise exec -- cargo test --locked
 /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
 ./scripts/build-deb.sh
-sudo apt install ./dist/memory-rescue_0.1.1_amd64.deb
+sudo apt install ./dist/memory-rescue_0.1.2_amd64.deb
 memory-rescue show
 ```
 
@@ -26,21 +26,11 @@ The package enables the system controller at boot. An XDG autostart entry starts
 
 ## Tray, closing and quitting
 
-Closing the window leaves the controller and resident frontend running. The tray indicator shows the current mode, paused-app count and controller disconnection. Its menu offers **Open Memory Rescue**, **Preview recovery dialog (simulation)** and **Quit Memory Rescue**.
+Closing the window leaves the controller and resident frontend running. The tray indicator shows the current mode, paused-app count and controller disconnection. Its menu offers **Open Memory Rescue** and **Quit Memory Rescue**.
 
 Quit disables automatic intervention for your user and exits the frontend. It refuses to exit if paused applications or pending actions need attention. Other users and the shared controller are unaffected. The service does not restart after a normal quit; reopening or the next graphical login starts the frontend again, with your mode now set to observation. Uninstall remains a separate operation.
 
 The indicator uses StatusNotifierItem/DBusMenu and requires a desktop tray host (provided by Ubuntu's AppIndicator extension). If unavailable, the frontend reports that it is still running and can be reopened from the application menu. No extra GTK3 bindings or indicator helper process are installed.
-
-### Safe recovery preview
-
-Use the tray menu, the window's **Preview recovery** button, or:
-
-```sh
-memory-rescue preview
-```
-
-The separate simulation begins with low headroom and two paused example applications. Close is unavailable while pauses remain or memory is unstable. Try Force Quit on one example, Resume the other, then wait ten seconds for stable recovery. Resume initially refuses insufficient headroom. **Exit simulation** always closes this preview. All actions affect simulated data only; the preview does not call the privileged controller or alter real application state.
 
 ## Personal trial
 
@@ -116,3 +106,7 @@ Ubuntu 24.04 runtime and a full pressured GNOME/Wayland workload need separate V
 - [Changelog](CHANGELOG.md)
 
 Raw host logs, runtime state and build artifacts are excluded from version control.
+
+## Releases
+
+Push a matching `vX.Y.Z` tag to run the automated Ubuntu 24.04 checks and publish a private GitHub prerelease containing the amd64 Debian package, source archive and SHA256SUMS. Normal branch/PR runs test and package without publishing. See [release instructions](docs/releases.md). Recovery-window fixtures are developer tests only and are not installed.

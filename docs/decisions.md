@@ -38,6 +38,14 @@ Uninstall stops new automation but requires owned pauses and pending actions to 
 
 Expose residency through StatusNotifierItem/DBusMenu implemented on the frontend's existing Gio event loop. This avoids mixing GTK3 AppIndicator bindings into GTK4 or introducing a helper process. Require a tray host; report its absence rather than claiming an icon is visible. Quit changes only the authenticated caller's mode to observation, persists it, and refuses unresolved pauses or pending actions. The shared root controller stays running. Do not automatically restore an intervention mode on reopen.
 
-## 10. Recovery preview (0.1.1)
+## 10. Recovery preview (0.1.1; superseded by decision 11)
 
 Provide a separate simulation with clearly labeled example applications, low headroom, disabled dismissal, simulated actions and a ten-second stability check. It never invokes controller actions. An explicit Exit simulation is always available; this escape hatch belongs only to simulated recovery.
+
+## 11. Preview is test tooling, not a product feature (0.1.2)
+
+User clarified that the preview was only for local inspection. Remove every installed preview/demo entry point and simulation implementation; retain synthetic fixtures and a GTK smoke harness under tests/ only. Normal application code always uses the real controller.
+
+## 12. Automated Ubuntu releases (0.1.2)
+
+GitHub Actions uses Ubuntu 24.04 amd64, mise for Rust and apt for native dependencies. Main/PR/manual runs test and package; matching version-tag runs also publish a prerelease. Validate Cargo/Debian/tag version consistency before publishing. Pin external actions to commits; grant contents write only to the publishing job. Upload the Debian package, tracked-source archive and checksums. Releases stay private with the repository; workload acceptance remains the user's trial responsibility.

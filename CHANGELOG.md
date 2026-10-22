@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2 — release automation and product cleanup
+
+- Removed the preview button, tray action and CLI command. Synthetic recovery fixtures now exist only in tests.
+- Added Ubuntu 24.04 GitHub Actions tests, package checks and tag-triggered prereleases with source and SHA256 checksums.
+- Derive artifact names from validated package metadata instead of hardcoded versions.
+
 ## 0.1.1 — tray and safe recovery preview
 
 - Added a resident status indicator with mode, pause count, disconnection status and Open/Preview/Quit actions.

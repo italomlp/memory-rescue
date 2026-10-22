@@ -57,3 +57,7 @@ Automatic emergency termination was tested through synthetic policy cases; a man
 These checks do not complete the VM pressure, multi-session or sustained workload acceptance listed above.
 
 Installed 0.1.1 on the daily-use host after confirming no owned pauses/pending actions. Verified both services active and desktop StatusNotifierWatcher registration with the expected mode/count and Open/Preview/Quit menu. Opened the simulation via its actual tray D-Bus event. The pre-existing emergency mode was preserved; no real application was paused or killed. Actual interactive Quit/reopen on this desktop remains a user trial step; its controller guards and menu dispatch were verified separately.
+
+## 0.1.2 follow-up — 2026-10-22
+
+Removed the shipped preview feature; its synthetic data and smoke harness now live exclusively under tests/. Verified the package contains only production frontend modules and no demo/preview entry points. Local validation: Rust suite (28 passed), separate private D-Bus integration, Python suite (15 passed, private tray check skipped by default and passed separately), GTK recovery smoke, Clippy, formatting, workflow actionlint, release-version rejection cases and isolated Debian install/purge. Workflow uses Ubuntu 24.04 and publishes only after these checks pass. Further personal workload acceptance is left to the user.

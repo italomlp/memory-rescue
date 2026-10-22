@@ -16,7 +16,7 @@ class TrayBusTest(unittest.TestCase):
   def register(c,s,p,i,m,args,call):events.append(('register',args.unpack()[0]));call.return_value(None)
   registration=connection.register_object('/StatusNotifierWatcher',info,register,None,None)
   owner=Gio.bus_own_name_on_connection(connection,'org.kde.StatusNotifierWatcher',Gio.BusNameOwnerFlags.NONE,None,None)
-  tray=Tray(lambda:events.append('open'),lambda:events.append('quit'),lambda:events.append('preview'),available.append)
+  tray=Tray(lambda:events.append('open'),lambda:events.append('quit'),available.append)
   loop=GLib.MainLoop()
   def check():
    try:
@@ -31,11 +31,12 @@ class TrayBusTest(unittest.TestCase):
      return c.call_sync(dest,path,interface,method,args,None,Gio.DBusCallFlags.NONE,3000,None).unpack()
     menu='com.canonical.dbusmenu'
     layout=call('/MenuBar',menu,'GetLayout',GLib.Variant('(iias)',(0,-1,[])))[1]
-    self.assertEqual(len(layout[2]),5)
+    self.assertEqual(len(layout[2]),4)
+    self.assertFalse(any('preview' in child[1].get('label','').lower() for child in layout[2]))
     self.assertIn('Quit Memory Rescue',[child[1].get('label') for child in layout[2]])
     call('/StatusNotifierItem','org.kde.StatusNotifierItem','Activate',GLib.Variant('(ii)',(0,0)))
-    for ident in [3,5]:call('/MenuBar',menu,'Event',GLib.Variant('(isvu)',(ident,'clicked',GLib.Variant('i',0),0)))
-    self.assertEqual(events[-3:],['open','preview','quit'])
+    for ident in [5]:call('/MenuBar',menu,'Event',GLib.Variant('(isvu)',(ident,'clicked',GLib.Variant('i',0),0)))
+    self.assertEqual(events[-2:],['open','quit'])
     GLib.idle_add(lambda:tray.update({'mode':'pause','paused_count':2}) or False)
     time.sleep(.05)
     title=call('/StatusNotifierItem','org.freedesktop.DBus.Properties','Get',GLib.Variant('(ss)',('org.kde.StatusNotifierItem','Title')))[0]

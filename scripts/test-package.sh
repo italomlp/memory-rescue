@@ -1,11 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+version=$(/usr/bin/python3 scripts/release-metadata.py)
+deb="dist/memory-rescue_${version}_$(dpkg --print-architecture).deb"
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/var/lib/dpkg" "$root/var/log"
 : > "$root/var/lib/dpkg/status"
-dpkg --log="$root/var/log/dpkg.log" --root="$root" --force-script-chrootless --force-not-root --force-depends --install "dist/memory-rescue_0.1.1_amd64.deb"
+dpkg --log="$root/var/log/dpkg.log" --root="$root" --force-script-chrootless --force-not-root --force-depends --install "$deb"
 test -x "$root/usr/bin/memory-rescue-controller"
 test -f "$root/usr/share/dbus-1/system.d/io.github.memoryrescue.Controller.conf"
 mkdir -p "$root/var/lib/memory-rescue"

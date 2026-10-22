@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+version=$(/usr/bin/python3 scripts/release-metadata.py)
+arch=$(dpkg --print-architecture)
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
 mise exec -- cargo build --release --locked
 build=$(mktemp -d)
@@ -25,4 +27,4 @@ sed "s/^Architecture:.*/Architecture: $(dpkg --print-architecture)/" packaging/d
 install -m 755 packaging/debian/{postinst,prerm,postrm} "$build/DEBIAN/"
 (cd "$build"; find usr etc -type f | LC_ALL=C sort) > "$build/usr/share/doc/memory-rescue/installed-files.txt"
 mkdir -p dist
-dpkg-deb --root-owner-group --build "$build" "dist/memory-rescue_0.1.1_$(dpkg --print-architecture).deb"
+dpkg-deb --root-owner-group --build "$build" "dist/memory-rescue_${version}_${arch}.deb"

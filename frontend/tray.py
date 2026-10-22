@@ -34,8 +34,8 @@ MENU_XML='''<node><interface name="com.canonical.dbusmenu">
 </interface></node>'''
 
 class Tray:
- def __init__(self,open_window,quit_app,preview,availability=lambda available:None):
-  self.open_window=open_window;self.quit_app=quit_app;self.preview=preview;self.availability=availability
+ def __init__(self,open_window,quit_app,availability=lambda available:None):
+  self.open_window=open_window;self.quit_app=quit_app;self.availability=availability
   self.summary=tray_summary({},False);self.attention=False;self.revision=1;self.available=False
   self.connection=Gio.bus_get_sync(Gio.BusType.SESSION,None)
   self.registrations=[]
@@ -64,16 +64,15 @@ class Tray:
   if name not in values:return None
   kind,value=values[name];return GLib.Variant(kind,value)
  def entries(self):
-  return {0:{'children-display':GLib.Variant('s','submenu')},1:{'label':GLib.Variant('s',self.summary),'enabled':GLib.Variant('b',False)},2:{'label':GLib.Variant('s','Open Memory Rescue')},3:{'label':GLib.Variant('s','Preview recovery dialog (simulation)')},4:{'type':GLib.Variant('s','separator')},5:{'label':GLib.Variant('s','Quit Memory Rescue')}}
+  return {0:{'children-display':GLib.Variant('s','submenu')},1:{'label':GLib.Variant('s',self.summary),'enabled':GLib.Variant('b',False)},2:{'label':GLib.Variant('s','Open Memory Rescue')},4:{'type':GLib.Variant('s','separator')},5:{'label':GLib.Variant('s','Quit Memory Rescue')}}
  def layout(self,ident,depth,names):
   props=self.entries()[ident]
   if names:props={k:v for k,v in props.items() if k in names}
-  children=[GLib.Variant('(ia{sv}av)',self.layout(i,0,names)) for i in range(1,6)] if ident==0 and depth!=0 else []
+  children=[GLib.Variant('(ia{sv}av)',self.layout(i,0,names)) for i in self.entries() if i!=0] if ident==0 and depth!=0 else []
   return ident,props,children
  def event(self,ident,event):
   if event!='clicked':return
   if ident==2:self.open_window()
-  elif ident==3:self.preview()
   elif ident==5:self.quit_app()
  def method(self,connection,sender,path,interface,name,parameters,invocation):
   try:
