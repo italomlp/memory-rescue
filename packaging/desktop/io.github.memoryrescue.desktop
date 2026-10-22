@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Memory Rescue
+Comment=Inspect memory pressure and recover paused applications
+Exec=/usr/bin/memory-rescue show
+Icon=utilities-system-monitor
+Categories=System;Monitor;
+Terminal=false

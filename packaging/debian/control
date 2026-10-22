@@ -1,0 +1,11 @@
+Package: memory-rescue
+Version: 0.1.0
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: Memory Rescue contributors <noreply@localhost>
+Depends: libc6 (>= 2.39), systemd (>= 255), dbus, polkitd, pkexec, python3, python3-gi, gir1.2-gtk-4.0 (>= 4.14), util-linux
+Description: Desktop memory-pressure recovery for Ubuntu
+ Observes memory pressure, freezes isolated user application scopes,
+ offers a resident GTK4 recovery dialog, and optionally terminates
+ up to two applications during an emergency. Installs in observation mode.

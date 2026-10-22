@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+case "$1" in remove|purge)
+ /usr/bin/python3 - "${DPKG_ROOT:-}" <<'PY'
+import os,sys,stat
+from pathlib import Path
+base=Path(sys.argv[1] or '/')/'var/lib/memory-rescue'
+if base.is_symlink():
+ raise SystemExit('Refusing cleanup through a symlinked state directory')
+if base.exists():
+ for name in ('state.json','state.new','events.jsonl','events.previous.jsonl'):
+  p=base/name
+  if p.is_symlink() or p.is_file():p.unlink()
+ try:base.rmdir()
+ except OSError:raise SystemExit('Unexpected files in Memory Rescue state directory; inspect before deleting')
+PY
+ if [ -z "${DPKG_ROOT:-}" ]; then
+  systemctl daemon-reload
+  systemctl reload dbus.service || true
+  loginctl list-users --no-legend --no-pager | while read -r uid rest; do
+   case "$uid" in *[!0-9]*|'') continue;; esac
+   systemctl --user --machine="$uid@.host" daemon-reload 2>/dev/null || true
+  done
+ fi
+;; esac

@@ -1,0 +1,35 @@
+# Decision record
+
+These decisions describe the initial Ubuntu MVP. Revisit them explicitly as validation provides evidence.
+
+## 1. Equal application policy
+
+All eligible application scopes use resident anonymous memory ranking, with growth as a tie-breaker. There are no application-name priorities or retention lists. Session infrastructure and the recovery components are excluded structurally because freezing them would undermine recovery; this is not a configurable app preference.
+
+## 2. Ubuntu native architecture
+
+Use a Rust system controller, system D-Bus with caller/session/ownership checks, a resident GTK4 frontend and a native Debian package. The frontend uses Ubuntu Python/PyGObject rather than Rust GTK bindings to reuse system bindings. Use mise for Rust/Cargo and apt for native dependencies. Flatpak/AppImage distribution is deferred because privileged host intervention and clean service lifecycle require host integration.
+
+## 3. Conservative targeting
+
+Intervene only on isolated same-user application scopes under the standard app.slice hierarchy. Do not move arbitrary live processes, target broad slices or infer isolation from names. Unknown/custom/shared layouts are unsupported. Revalidate cgroup identity, ownership and process lifetime before actions; pin control-file access to the verified directory.
+
+## 4. Pause and reclaim are separate
+
+Freezing stops execution but retains resident memory. Confirm the freeze and show the resident UI promptly; perform bounded memory.reclaim work independently. Detect existing swap/ZRAM without changing it. Recovery decisions use measured headroom and PSI; projected memory impact is an estimate.
+
+## 5. Bound automatic escalation
+
+Observation is the install default. Automatic pause and emergency termination require explicit enablement. At most two automatic termination attempts are allowed per host incident, at least one second apart; failed attempts consume allowance conservatively. Reset after 60 seconds of stable recovery. Preserve kernel and systemd OOM protection.
+
+## 6. Recover ownership after failure
+
+Persist pause intent before intervention and reconcile after restart. Do not silently thaw all groups. Supply CLI and independent controller recovery. Recovery restrictions can be explicitly overridden by an administrator.
+
+## 7. Respect desktop boundaries
+
+The dialog prevents normal dismissal while owned pauses remain and checks observed recovery before closing. It cannot impose a compositor-wide modal lock or guarantee focus, especially on Wayland. It must not block logout, reboot or administrator recovery.
+
+## 8. Complete, scoped removal
+
+Uninstall stops new automation but requires owned pauses and pending actions to be resolved. Remove validated application-owned files, services, settings, state and logs; never delete shared dependencies, existing memory settings, user exports or system audit history. Run package removal independently of the frontend so closing it cannot interrupt cleanup. Refuse unexpected cleanup paths rather than broad deletion.

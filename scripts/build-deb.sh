@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
+mise exec -- cargo build --release --locked
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+install -d "$build"/{DEBIAN,usr/bin,usr/lib/memory-rescue,usr/lib/systemd/system,usr/lib/systemd/user,usr/share/dbus-1/system.d,usr/share/polkit-1/actions,usr/share/applications,usr/share/doc/memory-rescue,etc/xdg/autostart}
+install -m 755 target/release/memory-rescue-controller "$build/usr/bin/"
+install -m 644 frontend/*.py "$build/usr/lib/memory-rescue/"
+cat > "$build/usr/bin/memory-rescue" <<'SH'
+#!/bin/sh
+export PYTHONDONTWRITEBYTECODE=1
+exec /usr/bin/python3 /usr/lib/memory-rescue/cli.py "$@"
+SH
+chmod 755 "$build/usr/bin/memory-rescue"
+install -m 644 packaging/systemd/memoryrescue.slice packaging/systemd/memory-rescue-controller.service "$build/usr/lib/systemd/system/"
+install -m 644 packaging/systemd/memory-rescue-ui.service "$build/usr/lib/systemd/user/"
+install -m 644 packaging/dbus/*.conf "$build/usr/share/dbus-1/system.d/"
+install -m 644 packaging/polkit/*.policy "$build/usr/share/polkit-1/actions/"
+install -m 644 packaging/desktop/io.github.memoryrescue.desktop "$build/usr/share/applications/"
+install -m 644 packaging/desktop/io.github.memoryrescue-autostart.desktop "$build/etc/xdg/autostart/io.github.memoryrescue.desktop"
+install -m 644 README.md LICENSE "$build/usr/share/doc/memory-rescue/"
+sed "s/^Architecture:.*/Architecture: $(dpkg --print-architecture)/" packaging/debian/control > "$build/DEBIAN/control"
+install -m 755 packaging/debian/{postinst,prerm,postrm} "$build/DEBIAN/"
+(cd "$build"; find usr etc -type f | LC_ALL=C sort) > "$build/usr/share/doc/memory-rescue/installed-files.txt"
+mkdir -p dist
+dpkg-deb --root-owner-group --build "$build" "dist/memory-rescue_0.1.0_$(dpkg --print-architecture).deb"

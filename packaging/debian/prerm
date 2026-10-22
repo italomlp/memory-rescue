@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+[ -z "${DPKG_ROOT:-}" ] || exit 0
+case "$1" in remove|upgrade|deconfigure)
+ /usr/bin/memory-rescue-controller --prepare-removal
+ loginctl list-users --no-legend --no-pager | while read -r uid rest; do
+  case "$uid" in *[!0-9]*|'') continue;; esac
+  systemctl --user --machine="$uid@.host" stop memory-rescue-ui.service 2>/dev/null || true
+  group="/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/session.slice/memory-rescue-ui.service"
+  if [ -r "$group/cgroup.events" ] && grep -q '^populated 1$' "$group/cgroup.events"; then
+   echo "Memory Rescue UI is still running for UID $uid; refusing incomplete removal" >&2
+   exit 1
+  fi
+ done
+ systemctl disable --now memory-rescue-controller.service
+ systemctl stop memoryrescue.slice
+;; esac

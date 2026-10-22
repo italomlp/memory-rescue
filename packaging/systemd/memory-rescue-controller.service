@@ -1,0 +1,33 @@
+[Unit]
+Description=Memory Rescue pressure controller
+After=dbus.service systemd-logind.service
+Requires=dbus.service
+[Service]
+Type=dbus
+BusName=io.github.memoryrescue.Controller
+ExecStart=/usr/bin/memory-rescue-controller
+Slice=memoryrescue.slice
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=5s
+StateDirectory=memory-rescue
+StateDirectoryMode=0700
+MemoryAccounting=yes
+MemoryLow=64M
+MemoryMin=32M
+MemoryMax=192M
+TasksMax=64
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=no
+ReadWritePaths=/var/lib/memory-rescue /sys/fs/cgroup/user.slice
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_KILL CAP_SYS_PTRACE
+UMask=0077
+[Install]
+WantedBy=multi-user.target

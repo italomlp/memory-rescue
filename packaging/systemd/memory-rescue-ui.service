@@ -1,0 +1,13 @@
+[Unit]
+Description=Memory Rescue resident recovery dialog
+PartOf=graphical-session.target
+After=graphical-session.target
+[Service]
+ExecStart=/usr/bin/python3 /usr/lib/memory-rescue/frontend.py --background
+Restart=on-failure
+RestartSec=1s
+Slice=session.slice
+MemoryAccounting=yes
+MemoryLow=96M
+MemoryMax=256M
+Environment=PYTHONDONTWRITEBYTECODE=1

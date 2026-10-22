@@ -1,0 +1,45 @@
+# Validation record — 2026-10-21
+
+Environment: Ubuntu 26.04.1, kernel 7.0.0-38-generic, systemd259, GNOME/Wayland, Ryzen7 5800X, 32GB installed RAM. Rust1.99.1 installed through mise; Python/GTK bindings provided by Ubuntu. Xvfb was installed through apt for virtual-display tests. The initial apt Rust request was dismissed; no apt Rust toolchain was installed.
+
+## Completed
+
+| Check | Result |
+|---|---|
+| Rust policy/platform/persistence/regression tests | 26 passed |
+| Private D-Bus integration | 1 passed, run separately on an isolated session bus |
+| Python UI-model and cleanup tests | 10 passed |
+| Clippy, all targets, warnings denied | Passed |
+| GTK4 virtual-display self-test | Passed: rows, live updates, paused close guard |
+| Debian package install/purge in isolated dpkg root | Passed; missing runtime-dependency warnings expected in empty fixture |
+| Real dedicated 16MiB application scope | Confirmed pause, resume, paused force-quit, and ownership cleanup; no existing application targeted |
+| Host complete uninstall/reinstall | Passed manifest/state/service/boot-link and infrastructure cgroup checks; final install is observation mode |
+| Existing AI/browser/ZRAM configuration checksums | Unchanged |
+| Installed controller/frontend | Active; no owned pauses remain |
+| Binary glibc symbol requirement | Maximum GLIBC_2.39, compatible with Ubuntu24.04's glibc baseline; not a substitute for VM testing |
+
+A full `cargo test` intentionally ignores the private-bus test. `scripts/test-dbus.sh` runs it explicitly. Sandbox restrictions prevent socket creation and root-owned package fixture extraction; those checks were rerun outside that sandbox with isolated bus/display/package roots.
+
+Observed idle usage during installation: controller roughly3–4MiB, frontend roughly28MiB. These are measurements from this session, not fixed budgets or workload-performance guarantees.
+
+## Review fixes
+
+- Recheck mode, session, fresh pressure and uninstall state before queued automatic actions mutate a target.
+- Require the standard application-slice boundary; session services and unknown custom scope layouts are unsupported.
+- Recover root-owned, same-boot/inode pauses after member turnover without requiring an original process to survive.
+- Retain pause ownership on transient inspection errors.
+- Share one persistent two-attempt emergency budget across all opted-in active users.
+- Reset recovery observation after resume.
+- Explicitly stop the infrastructure slice on removal, and refuse removal if the UI remains populated.
+
+The independent reviewer identified the first five issues; covering regressions and the full suite pass after fixes. No claim is made that this review proves absence of every defect.
+
+## Remaining acceptance work
+
+- Ubuntu24.04 VM runtime, GNOME/X11, multiple simultaneous graphical users and non-GNOME desktops.
+- Deliberate pressure/OOM scenarios in a constrained VM: rapid allocations, full/absent swap, delayed freezing and ineffective reclaim.
+- Physical controller/UI crash-and-restart scenarios during actual pressure, logout/reboot activation, and independent recovery with a failed controller.
+- Actual GTK-native graceful quit behavior across application families and forced fallback against unresponsive apps.
+- Sustained daily-use performance, meeting continuity and agent throughput.
+
+Automatic emergency termination was tested through synthetic policy cases; a manual force-quit was verified only against a disposable scope. Do not treat this trial as production-hardened or as a guarantee against all freezes. Install defaults remain observation-only so the user can validate grouping and decisions before enabling automation.

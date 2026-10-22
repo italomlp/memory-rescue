@@ -1,0 +1,7 @@
+[Unit]
+Description=Memory Rescue recovery infrastructure
+StopWhenUnneeded=yes
+[Slice]
+MemoryAccounting=yes
+MemoryLow=96M
+MemoryMin=32M

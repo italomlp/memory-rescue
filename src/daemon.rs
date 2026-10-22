@@ -1,0 +1,704 @@
+use crate::{
+    platform::{self, Application},
+    policy::{automatic_allowed, Candidate, Decision, Mode, Policy, Sample, Severity, Thresholds},
+    store::{Saved, Store},
+};
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    path::PathBuf,
+    sync::{
+        mpsc::{self, SyncSender},
+        Arc, Mutex,
+    },
+    thread,
+    time::Duration,
+};
+#[derive(Clone)]
+pub struct Task {
+    pub app: Application,
+    pub action: String,
+    pub automatic: bool,
+    pub override_guard: bool,
+}
+pub struct State {
+    pub saved: Saved,
+    pub apps: BTreeMap<u32, Vec<Application>>,
+    pub policies: BTreeMap<u32, Policy>,
+    pub host_policy: Policy,
+    pub last_auto_action: Option<f64>,
+    pub sample: Option<Sample>,
+    pub active: BTreeSet<u32>,
+    pub errors: Vec<String>,
+    pub busy: BTreeSet<String>,
+    pub incidents: BTreeSet<u32>,
+    pub last_resume: BTreeMap<u32, f64>,
+    pub quit_at: BTreeMap<String, f64>,
+    pub events: VecDeque<Value>,
+}
+pub struct Shared {
+    pub state: Mutex<State>,
+    pub io: Mutex<()>,
+    pub dir: PathBuf,
+    pub tx: SyncSender<Task>,
+    pub reclaim: SyncSender<Application>,
+    pub native: SyncSender<Application>,
+    pub logger: SyncSender<(u32, String, String, String)>,
+}
+impl Shared {
+    pub fn persist(&self) -> Result<()> {
+        let _io = self.io.lock().unwrap();
+        let saved = self.state.lock().unwrap().saved.clone();
+        Store {
+            dir: self.dir.clone(),
+            saved,
+        }
+        .save()
+    }
+    pub fn event(&self, uid: u32, action: &str, id: &str, detail: &str) {
+        let mut s = self.state.lock().unwrap();
+        s.events.push_back(json!({"uid":uid,"at":platform::uptime(),"action":action,"target":id,"detail":detail.chars().take(500).collect::<String>()}));
+        while s.events.len() > 40 {
+            s.events.pop_front();
+        }
+        drop(s);
+        let _ = self.logger.try_send((
+            uid,
+            action.into(),
+            id.into(),
+            detail.chars().take(500).collect(),
+        ));
+    }
+    pub fn enqueue(&self, task: Task) -> Result<()> {
+        let mut s = self.state.lock().unwrap();
+        if !s.busy.insert(task.app.id.clone()) {
+            bail!("An action is already in progress for this scope")
+        };
+        if let Err(e) = self.tx.try_send(task.clone()) {
+            s.busy.remove(&task.app.id);
+            bail!("Action queue is busy: {e}")
+        }
+        Ok(())
+    }
+    pub fn status(&self, uid: u32) -> Value {
+        let s = self.state.lock().unwrap();
+        let cfg = s.saved.users.get(&uid).cloned().unwrap_or_default();
+        let paused = s.saved.paused.values().filter(|a| a.uid == uid).count();
+        let now = platform::uptime();
+        let p = s.policies.get(&uid);
+        let can_close =
+            paused == 0 && (!s.incidents.contains(&uid) || p.is_some_and(|p| p.can_close(now, 0)));
+        let mut apps = s.apps.get(&uid).cloned().unwrap_or_default();
+        for a in s.saved.paused.values().filter(|a| a.uid == uid) {
+            if !apps.iter().any(|b| b.id == a.id) {
+                let mut a = a.clone();
+                a.owned = true;
+                a.reason = "Recovery record awaiting scope reconciliation".into();
+                apps.push(a)
+            }
+        }
+        json!({"version":env!("CARGO_PKG_VERSION"),"mode":cfg.mode,"thresholds":cfg.thresholds,"sample":s.sample,"severity":p.map(|p|p.current).unwrap_or_default(),"memory_full_fraction":p.map(|p|p.full_fraction).unwrap_or(0.),"growth_bps":p.map(|p|p.growth_bps).unwrap_or(0.),"runway_seconds":p.and_then(|p|p.runway),"applications":apps,"paused_count":paused,"can_close":can_close,"dialog_required":s.incidents.contains(&uid)||paused>0,"uninstalling":s.saved.uninstalling,"active_session":s.active.contains(&uid),"capability_errors":s.errors,"pending":s.busy.iter().collect::<Vec<_>>(),"quit_at":s.quit_at,"kills_this_incident":s.saved.host_budget.kills,"events":s.events.iter().filter(|e|e["uid"]==uid).collect::<Vec<_>>()})
+    }
+    pub fn configure(&self, uid: u32, mode: Mode, thresholds: Option<Thresholds>) -> Result<()> {
+        let mut s = self.state.lock().unwrap();
+        if mode != Mode::Observe && (!s.errors.is_empty() || !s.active.contains(&uid)) {
+            bail!(
+                "Intervention requires a supported platform and an active local graphical session"
+            )
+        };
+        if s.saved.uninstalling {
+            bail!("Uninstall preparation is active")
+        };
+        let cfg = s.saved.users.entry(uid).or_default();
+        cfg.mode = mode;
+        if let Some(t) = thresholds {
+            t.validate().map_err(anyhow::Error::msg)?;
+            cfg.thresholds = t.clone();
+            if let Some(p) = s.policies.get_mut(&uid) {
+                p.thresholds = t
+            }
+        }
+        drop(s);
+        self.persist()?;
+        self.event(uid, "mode", "", &format!("{mode:?}"));
+        Ok(())
+    }
+    pub fn request(&self, uid: u32, id: &str, action: &str, override_guard: bool) -> Result<()> {
+        let s = self.state.lock().unwrap();
+        if !s.active.contains(&uid) && uid != 0 {
+            bail!("An active local graphical session is required")
+        };
+        if !["pause", "resume", "quit", "force-quit", "reclaim"].contains(&action) {
+            bail!("Unknown action")
+        };
+        if s.saved.uninstalling && !matches!(action, "resume" | "quit" | "force-quit") {
+            bail!("New interventions are disabled during uninstall")
+        };
+        if !s.errors.is_empty() && !matches!(action, "resume" | "force-quit") {
+            bail!("Intervention unavailable on this platform")
+        };
+        let a = s
+            .apps
+            .get(&uid)
+            .and_then(|apps| apps.iter().find(|a| a.id == id))
+            .or_else(|| s.saved.paused.get(id).filter(|a| a.uid == uid))
+            .context("Unknown application identity")?
+            .clone();
+        if action == "quit"
+            && s.quit_at
+                .get(id)
+                .is_some_and(|at| platform::uptime() - at < 8.)
+        {
+            bail!("A graceful quit request is already pending")
+        };
+        if action == "resume" && !s.saved.paused.contains_key(id) {
+            bail!("This tool does not own that pause")
+        };
+        if action == "force-quit"
+            && !a.frozen
+            && !s.saved.paused.contains_key(id)
+            && !override_guard
+            && s.quit_at
+                .get(id)
+                .is_none_or(|t| platform::uptime() - t < 8.)
+        {
+            bail!("Request Quit first; Force Quit becomes available after 8 seconds")
+        };
+        drop(s);
+        self.enqueue(Task {
+            app: a,
+            action: action.into(),
+            automatic: false,
+            override_guard,
+        })
+    }
+    pub fn dismiss(&self, uid: u32) -> Result<()> {
+        if self.status(uid)["can_close"] != true {
+            bail!("Resolve paused applications and wait for stable memory before closing")
+        };
+        self.state.lock().unwrap().incidents.remove(&uid);
+        Ok(())
+    }
+    pub fn prepare_removal(&self) -> Result<()> {
+        let mut s = self.state.lock().unwrap();
+        s.saved.uninstalling = true;
+        let paused: Vec<_> = s.saved.paused.values().cloned().collect();
+        let busy = !s.busy.is_empty();
+        drop(s);
+        self.persist()?;
+        if busy {
+            bail!("Actions are still in progress; retry after recovery completes")
+        };
+        platform::removal_check(&paused)?;
+        Ok(())
+    }
+}
+pub fn start(dir: PathBuf) -> Result<Arc<Shared>> {
+    let store = Store::open(&dir)?;
+    let mut policies = BTreeMap::new();
+    for (&uid, c) in &store.saved.users {
+        let mut p = Policy::default();
+        p.thresholds = c.thresholds.clone();
+        p.restore_kill_budget(c.kills, c.attempted.clone());
+        policies.insert(uid, p);
+    }
+    let (tx, rx) = mpsc::sync_channel::<Task>(8);
+    let (rtx, rrx) = mpsc::sync_channel::<Application>(1);
+    let (ntx, nrx) = mpsc::sync_channel::<Application>(1);
+    let (ltx, lrx) = mpsc::sync_channel::<(u32, String, String, String)>(64);
+    let shared = Arc::new(Shared {
+        state: Mutex::new(State {
+            saved: store.saved,
+            apps: BTreeMap::new(),
+            policies,
+            host_policy: Policy::default(),
+            last_auto_action: None,
+            sample: None,
+            active: BTreeSet::new(),
+            errors: platform::capabilities(),
+            busy: BTreeSet::new(),
+            incidents: BTreeSet::new(),
+            last_resume: BTreeMap::new(),
+            quit_at: BTreeMap::new(),
+            events: VecDeque::new(),
+        }),
+        io: Mutex::new(()),
+        dir,
+        tx,
+        reclaim: rtx,
+        native: ntx,
+        logger: ltx,
+    });
+    let logdir = shared.dir.clone();
+    thread::spawn(move || {
+        for (uid, action, id, detail) in lrx {
+            Store {
+                dir: logdir.clone(),
+                saved: Saved::default(),
+            }
+            .event(uid, &action, &id, &detail);
+        }
+    });
+    thread::spawn(move || {
+        for app in nrx {
+            if !native_quit(&app) {
+                for member in &app.members {
+                    let _ = platform::signal_member(member, app.uid, libc::SIGTERM);
+                }
+            }
+        }
+    });
+    let sh = shared.clone();
+    thread::spawn(move || {
+        for task in rx {
+            let uid = task.app.uid;
+            let id = task.app.id.clone();
+            let action = task.action.clone();
+            let result = execute(&sh, &task);
+            sh.state.lock().unwrap().busy.remove(&id);
+            if let Err(e) = result {
+                sh.event(uid, "action-failed", &id, &format!("{action}: {e:#}"));
+            } else {
+                sh.event(
+                    uid,
+                    &action,
+                    &id,
+                    "completed request; state confirmed by subsequent scan",
+                );
+            }
+        }
+    });
+    let sh = shared.clone();
+    thread::spawn(move || {
+        for app in rrx {
+            let result = (|| -> Result<()> {
+                let dir = platform::open_owned_target(&app)?;
+                if dir.read("cgroup.freeze")?.trim() != "1" {
+                    bail!("reclaim requires a tool-paused group")
+                };
+                let start = platform::uptime();
+                for _ in 0..4 {
+                    if platform::uptime() - start >= 1. {
+                        break;
+                    }
+                    match dir.write("memory.reclaim", "67108864") {
+                        Ok(()) => (),
+                        Err(e) => {
+                            if e.downcast_ref::<std::io::Error>()
+                                .is_some_and(|e| e.raw_os_error() == Some(libc::EAGAIN))
+                            {
+                                break;
+                            } else {
+                                return Err(e);
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            })();
+            if let Err(e) = result {
+                sh.event(app.uid, "reclaim-result", &app.id, &e.to_string());
+            }
+        }
+    });
+    let sh = shared.clone();
+    thread::spawn(move || loop {
+        let ids = platform::user_ids();
+        let mut found = BTreeMap::new();
+        let mut active = BTreeSet::new();
+        for uid in ids {
+            if platform::active_graphical(uid) {
+                active.insert(uid);
+            }
+            if let Ok(apps) = platform::discover(uid) {
+                found.insert(uid, apps);
+            }
+        }
+        let mut s = sh.state.lock().unwrap();
+        for (&uid, apps) in &mut found {
+            for app in apps {
+                if let Some(old) = s
+                    .apps
+                    .get(&uid)
+                    .and_then(|v| v.iter().find(|a| a.id == app.id))
+                {
+                    app.growth = app.anon as i64 - old.anon as i64;
+                }
+                app.owned = s.saved.paused.contains_key(&app.id);
+                if app.frozen && !app.owned {
+                    app.eligible = false;
+                    app.reason = "Frozen outside Memory Rescue".into();
+                }
+            }
+        }
+        s.active = active;
+        s.apps = found;
+        let stale: Vec<_> = s
+            .saved
+            .paused
+            .iter()
+            .filter(|(_, a)| {
+                let path = std::path::Path::new("/sys/fs/cgroup").join(&a.relative);
+                platform::identity_gone(
+                    std::fs::symlink_metadata(&path)
+                        .map(|m| std::os::unix::fs::MetadataExt::ino(&m)),
+                    a.inode,
+                )
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+        let changed = !stale.is_empty();
+        for id in stale {
+            s.saved.paused.remove(&id);
+        }
+        drop(s);
+        if changed {
+            let _ = sh.persist();
+        }
+        thread::sleep(Duration::from_secs(1));
+    });
+    let sh = shared.clone();
+    thread::spawn(move || {
+        let mut last_suggestion = BTreeMap::<u32, (String, f64)>::new();
+        loop {
+            let now = platform::uptime();
+            if let Ok(sample) = platform::sample(now) {
+                let mut s = sh.state.lock().unwrap();
+                s.sample = Some(sample.clone());
+                s.host_policy.severity(sample.clone());
+                let stable = s.host_policy.recovering();
+                s.saved.host_budget.observe(now, stable);
+                let ids: Vec<_> = s.active.iter().copied().collect();
+                let mut tasks = vec![];
+                let mut suggestions = vec![];
+                for uid in ids {
+                    let cfg = s.saved.users.get(&uid).cloned().unwrap_or_default();
+                    let apps: Vec<Candidate> = s
+                        .apps
+                        .get(&uid)
+                        .into_iter()
+                        .flatten()
+                        .filter(|a| !s.busy.contains(&a.id))
+                        .map(|a| Candidate {
+                            id: a.id.clone(),
+                            anon: a.anon,
+                            growth: a.growth,
+                            frozen: a.frozen || s.saved.paused.contains_key(&a.id),
+                            owned: a.owned,
+                            eligible: a.eligible,
+                        })
+                        .collect();
+                    let disabled = s.saved.uninstalling || !s.errors.is_empty();
+                    let p = s.policies.entry(uid).or_default();
+                    p.thresholds = cfg.thresholds;
+                    let sev = p.severity(sample.clone());
+                    let mode = if disabled { Mode::Observe } else { cfg.mode };
+                    let d = if mode == Mode::Emergency && sev == Severity::Emergency {
+                        let mut eligible: Vec<_> = apps
+                            .iter()
+                            .filter(|a| {
+                                a.eligible
+                                    && (!a.frozen || a.owned)
+                                    && s.saved.host_budget.can_attempt(now, &a.id)
+                            })
+                            .collect();
+                        eligible.sort_by(|a, b| {
+                            b.anon
+                                .cmp(&a.anon)
+                                .then(b.growth.cmp(&a.growth))
+                                .then(a.id.cmp(&b.id))
+                        });
+                        eligible
+                            .first()
+                            .map(|a| Decision::Kill(a.id.clone()))
+                            .unwrap_or(Decision::None)
+                    } else {
+                        p.decide(now, sev, mode, &apps)
+                    };
+                    let is_kill = matches!(d, Decision::Kill(_));
+                    match d {
+                        Decision::Pause(id) | Decision::Kill(id) => {
+                            let action = if is_kill { "force-quit" } else { "pause" };
+                            if let Some(a) = s
+                                .apps
+                                .get(&uid)
+                                .and_then(|v| v.iter().find(|a| a.id == id))
+                                .cloned()
+                            {
+                                s.incidents.insert(uid);
+                                tasks.push(Task {
+                                    app: a,
+                                    action: action.into(),
+                                    automatic: true,
+                                    override_guard: false,
+                                });
+                            }
+                        }
+                        Decision::Suggest(id) => {
+                            let due = last_suggestion
+                                .get(&uid)
+                                .is_none_or(|(last, t)| *last != id || now - t >= 30.);
+                            if due {
+                                last_suggestion.insert(uid, (id.clone(), now));
+                                suggestions.push((uid, id));
+                            }
+                        }
+                        Decision::None => {}
+                    }
+                }
+                drop(s);
+                tasks.sort_by(|a, b| {
+                    b.app
+                        .anon
+                        .cmp(&a.app.anon)
+                        .then(b.app.growth.cmp(&a.app.growth))
+                });
+                if let Some(task) = tasks.into_iter().next() {
+                    let _ = sh.enqueue(task);
+                }
+                for (uid, id) in suggestions {
+                    sh.event(
+                        uid,
+                        "would-intervene",
+                        &id,
+                        "Observation only; no action performed",
+                    );
+                }
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+    });
+    Ok(shared)
+}
+fn automatic_guard(s: &State, t: &Task) -> Result<()> {
+    if !t.automatic {
+        return Ok(());
+    }
+    let mode = s
+        .saved
+        .users
+        .get(&t.app.uid)
+        .cloned()
+        .unwrap_or_default()
+        .mode;
+    let severity = s
+        .policies
+        .get(&t.app.uid)
+        .map(|p| p.current)
+        .unwrap_or_default();
+    let age = s
+        .sample
+        .as_ref()
+        .map(|v| platform::uptime() - v.at)
+        .unwrap_or(f64::INFINITY);
+    if !s.errors.is_empty()
+        || !automatic_allowed(
+            &t.action,
+            mode,
+            severity,
+            age,
+            s.active.contains(&t.app.uid),
+            s.saved.uninstalling,
+        )
+    {
+        bail!("Queued action cancelled: mode, session, pressure or sample changed")
+    }
+    Ok(())
+}
+fn execute(sh: &Shared, t: &Task) -> Result<()> {
+    if t.automatic && !platform::active_graphical(t.app.uid) {
+        bail!("Graphical session is no longer active")
+    }
+    {
+        let s = sh.state.lock().unwrap();
+        automatic_guard(&s, t)?;
+        if t.automatic
+            && s.last_auto_action
+                .is_some_and(|at| platform::uptime() - at < 1.)
+        {
+            bail!("Waiting to reassess the previous intervention")
+        }
+    }
+    if sh.state.lock().unwrap().saved.uninstalling
+        && matches!(t.action.as_str(), "pause" | "reclaim")
+    {
+        bail!("Uninstall preparation cancelled new intervention")
+    }
+    let owned = sh
+        .state
+        .lock()
+        .unwrap()
+        .saved
+        .paused
+        .contains_key(&t.app.id);
+    let dir = if owned {
+        platform::open_owned_target(&t.app)?
+    } else {
+        platform::open_target(&t.app)?
+    };
+    match t.action.as_str() {
+        "pause" => {
+            if dir.read("cgroup.freeze")?.trim() == "1" {
+                bail!("Group already has a freeze request")
+            };
+            {
+                let mut s = sh.state.lock().unwrap();
+                s.incidents.insert(t.app.uid);
+                s.saved.paused.insert(t.app.id.clone(), t.app.clone());
+            }
+            sh.persist()?;
+            let freeze_result = {
+                let mut s = sh.state.lock().unwrap();
+                automatic_guard(&s, t)
+                    .and_then(|_| platform::open_target(&t.app)?.write("cgroup.freeze", "1"))
+                    .map(|_| {
+                        if t.automatic {
+                            s.last_auto_action = Some(platform::uptime());
+                        }
+                    })
+            };
+            if let Err(e) = freeze_result {
+                sh.state.lock().unwrap().saved.paused.remove(&t.app.id);
+                let _ = sh.persist();
+                return Err(e);
+            }
+            let _ = sh.reclaim.try_send(t.app.clone());
+        }
+        "resume" => {
+            let mut s = sh.state.lock().unwrap();
+            if !s.saved.paused.contains_key(&t.app.id) {
+                bail!("Pause ownership changed")
+            };
+            if !t.override_guard {
+                let sample = s.sample.as_ref().context("No current memory sample")?;
+                if platform::uptime() - sample.at > 1. {
+                    bail!("Current memory sample is stale")
+                }
+                let p = s.policies.get(&t.app.uid).context("No pressure history")?;
+                let reserve = p
+                    .thresholds
+                    .recover_floor
+                    .max((sample.total as f64 * p.thresholds.recover_fraction) as u64)
+                    + t.app.swap;
+                if sample.available <= reserve
+                    || p.full_fraction >= 0.01
+                    || s.last_resume
+                        .get(&t.app.uid)
+                        .is_some_and(|at| platform::uptime() - at < 1.)
+                {
+                    bail!("Insufficient stable headroom; quit an application or use the explicit CLI recovery override")
+                }
+            }
+            dir.write("cgroup.freeze", "0")?;
+            s.saved.paused.remove(&t.app.id);
+            s.last_resume.insert(t.app.uid, platform::uptime());
+            if let Some(policy) = s.policies.get_mut(&t.app.uid) {
+                policy.invalidate_recovery();
+            }
+            s.host_policy.invalidate_recovery();
+            s.saved.host_budget.observe(platform::uptime(), false);
+            drop(s);
+            sh.persist()?;
+        }
+        "force-quit" => {
+            if t.automatic {
+                {
+                    let mut s = sh.state.lock().unwrap();
+                    automatic_guard(&s, t)?;
+                    if !s.saved.host_budget.reserve(platform::uptime(), &t.app.id) {
+                        bail!("Host emergency budget exhausted or reassessment pending")
+                    }
+                }
+                sh.persist()?;
+            }
+            let mut s = sh.state.lock().unwrap();
+            automatic_guard(&s, t)?;
+            let current = if owned {
+                platform::open_owned_target(&t.app)?
+            } else {
+                platform::open_target(&t.app)?
+            };
+            current.write("cgroup.kill", "1")?;
+            if t.automatic {
+                s.last_auto_action = Some(platform::uptime());
+            }
+        }
+        "quit" => {
+            if dir.read("cgroup.freeze")?.trim() == "1" {
+                bail!("Paused applications must be resumed before graceful quit")
+            };
+            if sh.native.try_send(t.app.clone()).is_err() {
+                for member in &t.app.members {
+                    let _ = platform::signal_member(member, t.app.uid, libc::SIGTERM);
+                }
+            }
+            sh.state
+                .lock()
+                .unwrap()
+                .quit_at
+                .insert(t.app.id.clone(), platform::uptime());
+        }
+        "reclaim" => {
+            if !sh
+                .state
+                .lock()
+                .unwrap()
+                .saved
+                .paused
+                .contains_key(&t.app.id)
+            {
+                bail!("Reclaim is restricted to tool-paused applications")
+            };
+            sh.reclaim
+                .try_send(t.app.clone())
+                .context("Reclaim worker is already occupied")?;
+        }
+        _ => bail!("Unknown operation"),
+    }
+    Ok(())
+}
+fn native_quit(a: &Application) -> bool {
+    (|| -> Result<bool> {
+        let started = platform::uptime();
+        let address = format!("unix:path=/run/user/{}/bus", a.uid);
+        let conn = zbus::blocking::connection::Builder::address(address.as_str())?.build()?;
+        let dbus = zbus::blocking::fdo::DBusProxy::new(&conn)?;
+        for name in dbus.list_names()? {
+            if platform::uptime() - started > 1. {
+                break;
+            }
+            if name.as_str().starts_with(':') {
+                continue;
+            }
+            let Ok(pid) = dbus.get_connection_unix_process_id(name.clone().into()) else {
+                continue;
+            };
+            if !a
+                .members
+                .iter()
+                .any(|p| p.pid == pid && platform::process_identity(pid).is_ok_and(|now| now == *p))
+            {
+                continue;
+            }
+            let path = format!("/{}", name.as_str().replace('.', "/"));
+            let Ok(proxy) =
+                zbus::blocking::Proxy::new(&conn, name.as_str(), path.as_str(), "org.gtk.Actions")
+            else {
+                continue;
+            };
+            if proxy.call_method("Describe", &("quit",)).is_ok() {
+                let params: Vec<zbus::zvariant::Value<'_>> = vec![];
+                let platform: BTreeMap<String, zbus::zvariant::Value<'_>> = BTreeMap::new();
+                if proxy
+                    .call_method("Activate", &("quit", params, platform))
+                    .is_ok()
+                {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    })()
+    .unwrap_or(false)
+}

@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+case "$1" in configure)
+ if [ -n "${DPKG_ROOT:-}" ]; then
+  install -d -m 0700 "$DPKG_ROOT/var/lib/memory-rescue"
+  exit 0
+ fi
+ /usr/bin/memory-rescue-controller --clear-uninstall
+ systemctl daemon-reload
+ systemctl reload dbus.service || true
+ systemctl enable --now memory-rescue-controller.service
+ # Start the frontend in existing local graphical sessions; future sessions use XDG autostart.
+ loginctl list-users --no-legend --no-pager | while read -r uid rest; do
+  case "$uid" in *[!0-9]*|'') continue;; esac
+  systemctl --user --machine="$uid@.host" daemon-reload 2>/dev/null || true
+  systemctl --user --machine="$uid@.host" start memory-rescue-ui.service 2>/dev/null || true
+ done
+;; esac

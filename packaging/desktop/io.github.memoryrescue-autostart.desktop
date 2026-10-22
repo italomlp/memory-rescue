@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Memory Rescue recovery dialog
+Exec=/usr/bin/systemctl --user start memory-rescue-ui.service
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

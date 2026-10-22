@@ -1,0 +1,24 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+mkdir -p "$root/var/lib/dpkg" "$root/var/log"
+: > "$root/var/lib/dpkg/status"
+dpkg --log="$root/var/log/dpkg.log" --root="$root" --force-script-chrootless --force-not-root --force-depends --install "dist/memory-rescue_0.1.0_amd64.deb"
+test -x "$root/usr/bin/memory-rescue-controller"
+test -f "$root/usr/share/dbus-1/system.d/io.github.memoryrescue.Controller.conf"
+mkdir -p "$root/var/lib/memory-rescue"
+printf '{}\n' > "$root/var/lib/memory-rescue/state.json"
+printf '{}\n' > "$root/var/lib/memory-rescue/events.jsonl"
+printf 'keep\n' > "$root/var/lib/unrelated-fixture"
+dpkg --log="$root/var/log/dpkg.log" --root="$root" --force-script-chrootless --force-not-root --purge memory-rescue
+test ! -e "$root/usr/bin/memory-rescue-controller"
+test ! -e "$root/var/lib/memory-rescue"
+test -e "$root/var/lib/unrelated-fixture"
+for tree in usr etc; do
+ if [ -d "$root/$tree" ] && [ -n "$(find "$root/$tree" -iname '*memory*rescue*' -print -quit)" ]; then
+  echo 'Unexpected application payload remains after purge' >&2; exit 1
+ fi
+done
+printf 'Isolated dpkg install/purge passed; no host services were changed.\n'
