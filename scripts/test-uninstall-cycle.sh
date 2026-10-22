@@ -4,7 +4,7 @@
 set -euo pipefail
 (( EUID == 0 )) || { echo 'Administrator authentication required' >&2; exit 1; }
 cd "$(dirname "$0")/.."
-deb="$PWD/dist/memory-rescue_0.1.0_amd64.deb"
+deb="$PWD/dist/memory-rescue_0.1.1_amd64.deb"
 test -f "$deb"
 /usr/bin/apt-get install -y --reinstall "$deb"
 manifest=$(mktemp)

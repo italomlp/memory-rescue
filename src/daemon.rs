@@ -180,6 +180,22 @@ impl Shared {
         self.state.lock().unwrap().incidents.remove(&uid);
         Ok(())
     }
+    /// Disable this user's automation before allowing the resident UI to exit.
+    pub fn prepare_quit(&self, uid: u32) -> Result<()> {
+        let mut s = self.state.lock().unwrap();
+        if !s.active.contains(&uid) {
+            bail!("An active local graphical session is required")
+        }
+        s.saved.users.entry(uid).or_default().mode = Mode::Observe;
+        let unresolved = s.saved.paused.values().any(|a| a.uid == uid) || !s.busy.is_empty();
+        drop(s);
+        self.persist()?;
+        self.event(uid, "quit-request", "", "Automatic intervention disabled");
+        if unresolved {
+            bail!("Resolve paused applications and wait for pending actions before quitting")
+        }
+        Ok(())
+    }
     pub fn prepare_removal(&self) -> Result<()> {
         let mut s = self.state.lock().unwrap();
         s.saved.uninstalling = true;

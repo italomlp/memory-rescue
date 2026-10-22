@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 — tray and safe recovery preview
+
+- Added a resident status indicator with mode, pause count, disconnection status and Open/Preview/Quit actions.
+- Added guarded Quit that persistently disables the caller's automation without abandoning paused applications or affecting other users.
+- Added an isolated recovery simulation with paused examples, headroom checks and recovery hysteresis.
+- Added real private-bus tray protocol tests and quit-policy regressions.
+
 ## 0.1.0 — initial personal trial
 
 - Added Ubuntu memory-pressure observation, scope accounting and configurable policy.

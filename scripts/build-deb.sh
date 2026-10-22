@@ -6,7 +6,7 @@ mise exec -- cargo build --release --locked
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 install -d "$build"/{DEBIAN,usr/bin,usr/lib/memory-rescue,usr/lib/systemd/system,usr/lib/systemd/user,usr/share/dbus-1/system.d,usr/share/polkit-1/actions,usr/share/applications,usr/share/doc/memory-rescue,etc/xdg/autostart}
-install -m 755 target/release/memory-rescue-controller "$build/usr/bin/"
+install -m 755 "${CARGO_TARGET_DIR:-target}/release/memory-rescue-controller" "$build/usr/bin/"
 install -m 644 frontend/*.py "$build/usr/lib/memory-rescue/"
 cat > "$build/usr/bin/memory-rescue" <<'SH'
 #!/bin/sh
@@ -25,4 +25,4 @@ sed "s/^Architecture:.*/Architecture: $(dpkg --print-architecture)/" packaging/d
 install -m 755 packaging/debian/{postinst,prerm,postrm} "$build/DEBIAN/"
 (cd "$build"; find usr etc -type f | LC_ALL=C sort) > "$build/usr/share/doc/memory-rescue/installed-files.txt"
 mkdir -p dist
-dpkg-deb --root-owner-group --build "$build" "dist/memory-rescue_0.1.0_$(dpkg --print-architecture).deb"
+dpkg-deb --root-owner-group --build "$build" "dist/memory-rescue_0.1.1_$(dpkg --print-architecture).deb"

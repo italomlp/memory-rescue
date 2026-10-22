@@ -132,6 +132,10 @@ impl Api {
         let uid = caller(&header)?;
         self.shared.dismiss(uid).map_err(denied)
     }
+    fn prepare_quit(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        let uid = caller(&header)?;
+        self.shared.prepare_quit(uid).map_err(denied)
+    }
     fn prepare_uninstall(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
         authorize(&header)?;
         self.shared.prepare_removal().map_err(denied)

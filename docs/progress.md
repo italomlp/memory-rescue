@@ -2,7 +2,7 @@
 
 Last updated: 2026-10-22. Initial repository import records the existing implementation; it does not reconstruct historical commits.
 
-## Current milestone: 0.1.0 personal observer trial
+## Current milestone: 0.1.1 personal observer trial
 
 Implemented: observer, system D-Bus controller, GTK4 frontend, recovery CLI, manual pause/reclaim/resume/quit, automatic escalation policy, persisted pause ownership, native Debian packaging and complete uninstall.
 
@@ -22,3 +22,7 @@ The implementation has received review and regression fixes. This is an experime
 ## Repository conventions
 
 Keep implementation and its supporting documentation together. Record material changes and validation evidence in each future commit; update decisions when behavior or scope changes. Do not commit process arguments, environments, raw host logs, exported user logs, runtime state or package/build artifacts. Curated validation records belong in this repository.
+
+## 0.1.1 follow-up
+
+Added a persistent tray indicator and explicit Quit behavior after user review. Closing still hides the window. Quit disables the caller's automation and requires pause/pending-action resolution; it does not shut down other users' controller service. Added a separate, safe recovery simulation so the persistent dialog can be inspected without creating host memory pressure.

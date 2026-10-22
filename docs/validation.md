@@ -43,3 +43,17 @@ The independent reviewer identified the first five issues; covering regressions 
 - Sustained daily-use performance, meeting continuity and agent throughput.
 
 Automatic emergency termination was tested through synthetic policy cases; a manual force-quit was verified only against a disposable scope. Do not treat this trial as production-hardened or as a guarantee against all freezes. Install defaults remain observation-only so the user can validate grouping and decisions before enabling automation.
+
+## 0.1.1 follow-up — 2026-10-22
+
+- Rust suite: 28 passed; separate isolated D-Bus test: 1 passed.
+- Python model/cleanup suite: 13 passed; the private tray integration test is skipped in the default discovery command and passed separately using scripts/test-tray.sh.
+- Private tray bus: verified watcher registration, menu serialization, Open/Preview/Quit dispatch and live title/attention status.
+- Clippy all targets with warnings denied passed.
+- Virtual-display baseline and recovery-preview self-tests passed. Visually inspected the captured simulated recovery window, including paused rows and disabled Close.
+- Isolated Debian 0.1.1 install/purge passed. Virtual-display and PyGObject tests emitted display/portal/deprecation warnings; these were not assertion failures.
+- Quit regressions verify persistent observation mode, refusal of pending work/owned pauses, session checks, and preservation of another user's mode.
+
+These checks do not complete the VM pressure, multi-session or sustained workload acceptance listed above.
+
+Installed 0.1.1 on the daily-use host after confirming no owned pauses/pending actions. Verified both services active and desktop StatusNotifierWatcher registration with the expected mode/count and Open/Preview/Quit menu. Opened the simulation via its actual tray D-Bus event. The pre-existing emergency mode was preserved; no real application was paused or killed. Actual interactive Quit/reopen on this desktop remains a user trial step; its controller guards and menu dispatch were verified separately.

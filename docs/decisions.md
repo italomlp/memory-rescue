@@ -33,3 +33,11 @@ The dialog prevents normal dismissal while owned pauses remain and checks observ
 ## 8. Complete, scoped removal
 
 Uninstall stops new automation but requires owned pauses and pending actions to be resolved. Remove validated application-owned files, services, settings, state and logs; never delete shared dependencies, existing memory settings, user exports or system audit history. Run package removal independently of the frontend so closing it cannot interrupt cleanup. Refuse unexpected cleanup paths rather than broad deletion.
+
+## 9. Visible residency and guarded Quit (0.1.1)
+
+Expose residency through StatusNotifierItem/DBusMenu implemented on the frontend's existing Gio event loop. This avoids mixing GTK3 AppIndicator bindings into GTK4 or introducing a helper process. Require a tray host; report its absence rather than claiming an icon is visible. Quit changes only the authenticated caller's mode to observation, persists it, and refuses unresolved pauses or pending actions. The shared root controller stays running. Do not automatically restore an intervention mode on reopen.
+
+## 10. Recovery preview (0.1.1)
+
+Provide a separate simulation with clearly labeled example applications, low headroom, disabled dismissal, simulated actions and a ten-second stability check. It never invokes controller actions. An explicit Exit simulation is always available; this escape hatch belongs only to simulated recovery.

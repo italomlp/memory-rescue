@@ -5,12 +5,13 @@ import client
 
 def main():
  p=argparse.ArgumentParser(prog='memory-rescue');sub=p.add_subparsers(dest='command',required=True)
- sub.add_parser('status');sub.add_parser('recover');sub.add_parser('export-logs');sub.add_parser('uninstall');sub.add_parser('cancel-uninstall');sub.add_parser('show')
+ sub.add_parser('status');sub.add_parser('recover');sub.add_parser('export-logs');sub.add_parser('uninstall');sub.add_parser('cancel-uninstall');sub.add_parser('show');sub.add_parser('preview')
  mode=sub.add_parser('mode');mode.add_argument('value',choices=['observe','pause','emergency'])
  thresholds=sub.add_parser('thresholds');thresholds.add_argument('json')
  action=sub.add_parser('action');action.add_argument('target');action.add_argument('operation',choices=['pause','resume','quit','force-quit','reclaim']);action.add_argument('--override',action='store_true',help='Explicitly bypass resume headroom/force-quit waiting restrictions')
  args=p.parse_args()
  try:
+  if args.command=='preview':return subprocess.call(['/usr/bin/python3','/usr/lib/memory-rescue/frontend.py','--recovery-preview'])
   if args.command=='show':return subprocess.call(['/usr/bin/systemctl','--user','start','memory-rescue-ui.service']) or subprocess.call(['/usr/bin/python3','/usr/lib/memory-rescue/frontend.py','--show'])
   if args.command in ['status','recover']:print(json.dumps(client.status(),indent=2))
   elif args.command=='mode':client.call('SetMode','(s)',(args.value,),120000)

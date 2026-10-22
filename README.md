@@ -1,4 +1,4 @@
-# Memory Rescue 0.1.0 — Ubuntu trial
+# Memory Rescue 0.1.1 — Ubuntu trial
 
 A small Rust memory-pressure controller with a resident GTK4 recovery dialog. All eligible applications follow the same memory-based ranking; no browser/agent priorities or name-based protection lists are built in. Existing AI/Vivaldi/ZRAM settings are not changed.
 
@@ -16,13 +16,31 @@ mise install
 mise exec -- cargo test --locked
 /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
 ./scripts/build-deb.sh
-sudo apt install ./dist/memory-rescue_0.1.0_amd64.deb
+sudo apt install ./dist/memory-rescue_0.1.1_amd64.deb
 memory-rescue show
 ```
 
 Installation starts the controller **in observation mode** and the hidden resident frontend. Open “Memory Rescue” from the application menu to inspect status. It does not pause or terminate automatically until you enable those settings. Manual controls are available for isolated scopes.
 
 The package enables the system controller at boot. An XDG autostart entry starts the user UI service in graphical sessions. Controller and frontend services have bounded memory limits; controller memory protection is allocated through its own system slice. Frontend MemoryLow is best-effort and depends on ancestor protections. No broad user-session protection overrides are installed. The compositor is not reserved by this software, so sudden exhaustion/driver stalls can still prevent rendering.
+
+## Tray, closing and quitting
+
+Closing the window leaves the controller and resident frontend running. The tray indicator shows the current mode, paused-app count and controller disconnection. Its menu offers **Open Memory Rescue**, **Preview recovery dialog (simulation)** and **Quit Memory Rescue**.
+
+Quit disables automatic intervention for your user and exits the frontend. It refuses to exit if paused applications or pending actions need attention. Other users and the shared controller are unaffected. The service does not restart after a normal quit; reopening or the next graphical login starts the frontend again, with your mode now set to observation. Uninstall remains a separate operation.
+
+The indicator uses StatusNotifierItem/DBusMenu and requires a desktop tray host (provided by Ubuntu's AppIndicator extension). If unavailable, the frontend reports that it is still running and can be reopened from the application menu. No extra GTK3 bindings or indicator helper process are installed.
+
+### Safe recovery preview
+
+Use the tray menu, the window's **Preview recovery** button, or:
+
+```sh
+memory-rescue preview
+```
+
+The separate simulation begins with low headroom and two paused example applications. Close is unavailable while pauses remain or memory is unstable. Try Force Quit on one example, Resume the other, then wait ten seconds for stable recovery. Resume initially refuses insufficient headroom. **Exit simulation** always closes this preview. All actions affect simulated data only; the preview does not call the privileged controller or alter real application state.
 
 ## Personal trial
 
