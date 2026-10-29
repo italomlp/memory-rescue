@@ -21,3 +21,47 @@ fn state_symlink_cannot_overwrite_an_external_file() {
     assert!(Store::open(d.path()).is_err());
     assert_eq!(std::fs::read_to_string(&x).unwrap(), "safe");
 }
+
+#[test]
+fn same_boot_retains_suspension_and_reboot_retains_preferences_only() {
+    let d = tempfile::tempdir().unwrap();
+    let mut store = Store::open(d.path()).unwrap();
+    store.saved.users.entry(1000).or_default().mode = Mode::Emergency;
+    store
+        .saved
+        .users
+        .get_mut(&1000)
+        .unwrap()
+        .thresholds
+        .recover_fraction = 0.15;
+    store.saved.suspended.insert(1000);
+    store.save().unwrap();
+    let mut restarted = Store::open(d.path()).unwrap();
+    assert!(restarted.saved.suspended.contains(&1000));
+    restarted.saved.boot = "previous-boot".into();
+    restarted.save().unwrap();
+    let rebooted = Store::open(d.path()).unwrap();
+    assert!(!rebooted.saved.suspended.contains(&1000));
+    assert_eq!(rebooted.saved.users[&1000].mode, Mode::Emergency);
+    assert_eq!(
+        rebooted.saved.users[&1000].thresholds.recover_fraction,
+        0.15
+    );
+}
+
+#[test]
+fn legacy_state_without_suspension_migrates_without_changing_preferences() {
+    let d = tempfile::tempdir().unwrap();
+    let mut store = Store::open(d.path()).unwrap();
+    store.saved.users.entry(1000).or_default().mode = Mode::Emergency;
+    let mut value = serde_json::to_value(&store.saved).unwrap();
+    value.as_object_mut().unwrap().remove("suspended");
+    std::fs::write(
+        d.path().join("state.json"),
+        serde_json::to_vec(&value).unwrap(),
+    )
+    .unwrap();
+    let loaded = Store::open(d.path()).unwrap();
+    assert_eq!(loaded.saved.users[&1000].mode, Mode::Emergency);
+    assert!(loaded.saved.suspended.is_empty());
+}

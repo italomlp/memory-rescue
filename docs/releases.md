@@ -15,8 +15,8 @@ Each run validates package versions, checks Rust formatting/Clippy/tests, runs P
 3. Tag that commit and push the tag:
 
 ```sh
-git tag -a v0.1.2 -m 'Memory Rescue 0.1.2'
-git push origin v0.1.2
+git tag -a v0.1.3 -m 'Memory Rescue 0.1.2'
+git push origin v0.1.3
 ```
 
 The tag must exactly match `v` plus both package versions; mismatches fail. Watch the Actions run and download from the repository's Releases page. The workflow uses the built-in GITHUB_TOKEN; no personal release token is needed. Permissions to run Actions and consume private-repository Actions minutes follow the account's existing GitHub settings.
@@ -28,9 +28,9 @@ A failed unpublished run can be rerun in GitHub Actions. Publication refuses to 
 Download assets while authenticated to the private repository, then verify and install:
 
 ```sh
-gh release download v0.1.2 --repo italomlp/memory-rescue
+gh release download v0.1.3 --repo italomlp/memory-rescue
 sha256sum --check SHA256SUMS
-sudo apt install ./memory-rescue_0.1.2_amd64.deb
+sudo apt install ./memory-rescue_0.1.3_amd64.deb
 ```
 
 New installs default to observation mode; upgrades retain settings. There is no automatic updater and no automatic host installation from CI. Checksums detect asset corruption; they are not a separate signing key. Real pressure and meeting-continuity acceptance remain personal trial work.

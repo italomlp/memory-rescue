@@ -2,7 +2,7 @@
 
 Last updated: 2026-10-22. Initial repository import records the existing implementation; it does not reconstruct historical commits.
 
-## Current milestone: 0.1.2 personal observer trial
+## Current milestone: 0.1.3 personal observer trial
 
 Implemented: observer, system D-Bus controller, GTK4 frontend, recovery CLI, manual pause/reclaim/resume/quit, automatic escalation policy, persisted pause ownership, native Debian packaging and complete uninstall.
 
@@ -30,3 +30,7 @@ Added a persistent tray indicator and explicit Quit behavior after user review. 
 ## 0.1.2 follow-up
 
 Removed the preview feature following user clarification; it is retained solely as offline test tooling. Added tag-triggered release automation and version-validation checks. Further real workload acceptance is owned by the user; no new desktop pressure testing is planned by this implementation task.
+
+## 0.1.3 follow-up
+
+Implemented the approved recovery/settings/list plan. Recovery displays exact controller blockers and an independent stability countdown. Quit suspends rather than overwrites configured mode. Settings distinguish unsaved edits, saved mode and actual activity. Application rows reorder by RAM, unsupported groups collapse, and pagination preserves paused/focused rows. Independent review identified lifecycle/scheduling/timer races; regressions cover the fixes. Further host memory-pressure/meeting testing remains user-owned.

@@ -61,3 +61,14 @@ Installed 0.1.1 on the daily-use host after confirming no owned pauses/pending a
 ## 0.1.2 follow-up — 2026-10-22
 
 Removed the shipped preview feature; its synthetic data and smoke harness now live exclusively under tests/. Verified the package contains only production frontend modules and no demo/preview entry points. Local validation: Rust suite (28 passed), separate private D-Bus integration, Python suite (15 passed, private tray check skipped by default and passed separately), GTK recovery smoke, Clippy, formatting, workflow actionlint, release-version rejection cases and isolated Debian install/purge. Workflow uses Ubuntu 24.04 and publishes only after these checks pass. Further personal workload acceptance is left to the user.
+
+## 0.1.3 follow-up — 2026-10-29
+
+- Rust: 39 passed, plus 1 separate authenticated private-bus integration test.
+- Python: 19 passed; the default suite skips its private-bus tray test, which passed separately.
+- Offline GTK integration passed: actual live row reordering, RAM grouping, collapsed unsupported groups, owned recovery records, pagination/focus retention, setting drafts/save failures, authoritative countdown, disconnection, stale-response rejection and activation-versus-Quit serialization.
+- Cargo formatting and Clippy with all-target warnings denied passed. Isolated Debian install/purge passed. No existing application was paused or terminated.
+- Independent review identified scheduler suspension, short-action timer reset and frontend lifecycle races. Each fix has a regression observed failing before the fix and passing afterward. Restored pause incidents survive reconciliation; sampling gaps invalidate recovery.
+- Package version is 0.1.3; existing thresholds, emergency budget and system memory settings remain unchanged. Synthetic migration tests preserve configured mode/thresholds, retain same-boot suspension and clear it on simulated reboot.
+
+Persistence testing covers failed writes before commit. The exceptional case of directory-fsync failure after a successful rename remains untested. Deliberate pressure, real reboot and sustained workload acceptance remain user-owned.

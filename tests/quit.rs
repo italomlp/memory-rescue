@@ -13,6 +13,7 @@ fn fixture(dir: std::path::PathBuf) -> Shared {
             saved: Saved::default(),
             apps: BTreeMap::new(),
             policies: BTreeMap::new(),
+            dismissals: BTreeMap::new(),
             host_policy: Policy::default(),
             last_auto_action: None,
             sample: None,
@@ -33,18 +34,18 @@ fn fixture(dir: std::path::PathBuf) -> Shared {
     }
 }
 #[test]
-fn quit_disables_automation_persistently_and_rejects_pending_actions() {
+fn quit_preserves_preferences_and_suspends_automation_until_activation() {
     let dir = tempfile::tempdir().unwrap();
     let sh = fixture(dir.path().into());
     {
         let mut s = sh.state.lock().unwrap();
         s.saved.users.entry(1000).or_default().mode = Mode::Emergency;
-        s.busy.insert("pending".into());
+        s.busy.insert("1000:pending".into());
     }
     assert!(sh.prepare_quit(1000).is_err());
     assert_eq!(
         sh.state.lock().unwrap().saved.users[&1000].mode,
-        Mode::Observe
+        Mode::Emergency
     );
     sh.state.lock().unwrap().busy.clear();
     assert!(sh.prepare_quit(1000).is_ok());
@@ -54,9 +55,16 @@ fn quit_disables_automation_persistently_and_rejects_pending_actions() {
             .saved
             .users[&1000]
             .mode,
-        Mode::Observe
+        Mode::Emergency
     );
+    assert!(sh.state.lock().unwrap().saved.suspended.contains(&1000));
+    assert_eq!(sh.status(1000)["mode"], "observe");
+    assert_eq!(sh.status(1000)["configured_mode"], "emergency");
+    assert!(sh.activate_session(1000).is_ok());
+    assert_eq!(sh.status(1000)["mode"], "emergency");
+    assert!(!sh.state.lock().unwrap().saved.suspended.contains(&1000));
     assert!(sh.prepare_quit(1001).is_err());
+    assert!(sh.activate_session(1001).is_err());
 }
 
 #[test]
@@ -75,4 +83,160 @@ fn quit_cannot_abandon_owned_pauses_but_does_not_stop_other_users() {
         sh.state.lock().unwrap().saved.users[&1001].mode,
         Mode::Emergency
     );
+}
+
+#[test]
+fn failed_configuration_save_leaves_previous_configuration_active() {
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    sh.configure(1000, Mode::Pause, None).unwrap();
+    std::fs::create_dir(dir.path().join("state.new")).unwrap();
+    assert!(sh.configure(1000, Mode::Emergency, None).is_err());
+    assert_eq!(
+        sh.state.lock().unwrap().saved.users[&1000].mode,
+        Mode::Pause
+    );
+    let disk: Saved =
+        serde_json::from_slice(&std::fs::read(dir.path().join("state.json")).unwrap()).unwrap();
+    assert_eq!(disk.users[&1000].mode, Mode::Pause);
+}
+
+#[test]
+fn pending_actions_are_user_scoped_and_restored_suspend_is_effective() {
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    sh.configure(1000, Mode::Emergency, None).unwrap();
+    sh.state.lock().unwrap().busy.insert("1001:other".into());
+    assert!(sh.prepare_quit(1000).is_ok());
+    let mut restored = sh.state.lock().unwrap().saved.clone();
+    restored.boot = memory_rescue::platform::boot_id();
+    memory_rescue::store::Store {
+        dir: dir.path().into(),
+        saved: restored,
+    }
+    .save()
+    .unwrap();
+    let next = fixture(dir.path().into());
+    next.state.lock().unwrap().saved = memory_rescue::store::Store::open(dir.path()).unwrap().saved;
+    assert_eq!(next.status(1000)["mode"], "observe");
+    assert_eq!(next.status(1000)["pending"], serde_json::json!([]));
+    next.activate_session(1000).unwrap();
+    assert_eq!(next.status(1000)["mode"], "emergency");
+}
+#[test]
+fn scheduling_uses_effective_mode_and_suspended_users_cannot_create_kill_tasks() {
+    use memory_rescue::policy::{Candidate, Decision, Severity};
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    let mut s = sh.state.lock().unwrap();
+    s.saved.users.entry(1000).or_default().mode = Mode::Emergency;
+    s.saved.suspended.insert(1000);
+    let apps = vec![Candidate {
+        id: "1000:1".into(),
+        anon: 100,
+        growth: 0,
+        frozen: false,
+        owned: false,
+        eligible: true,
+    }];
+    assert_eq!(
+        s.intervention_decision(1000, 1., Severity::Emergency, &apps),
+        Decision::Suggest("1000:1".into())
+    );
+    s.saved.users.entry(1001).or_default().mode = Mode::Emergency;
+    let other = [Candidate {
+        id: "1001:1".into(),
+        ..apps[0].clone()
+    }];
+    assert_eq!(
+        s.intervention_decision(1001, 1., Severity::Emergency, &other),
+        Decision::Kill("1001:1".into())
+    );
+}
+#[test]
+fn a_short_queued_action_invalidates_a_previously_healthy_countdown() {
+    use memory_rescue::{daemon::Task, policy::Sample};
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    let app:memory_rescue::platform::Application=serde_json::from_value(serde_json::json!({"id":"1000:1","unit":"app-test.scope","label":"test","uid":1000,"relative":"unused","inode":1,"memory":1,"anon":1,"swap":0,"growth":0,"frozen":false,"owned":false,"eligible":true,"reason":"","members":[]})).unwrap();
+    let sample = |at| Sample {
+        at,
+        total: 16 << 30,
+        available: 4 << 30,
+        full_us: 0,
+    };
+    {
+        let mut s = sh.state.lock().unwrap();
+        s.incidents.insert(1000);
+        for at in 0..=11 {
+            s.policies
+                .entry(1000)
+                .or_default()
+                .severity(sample(at as f64));
+            s.sample = Some(sample(at as f64));
+            s.recovery_summary(1000, at as f64);
+        }
+        assert!(s.recovery_summary(1000, 11.).can_hide);
+    }
+    let (tx, _rx) = std::sync::mpsc::sync_channel(8);
+    let mut sh = sh;
+    sh.tx = tx;
+    sh.enqueue(Task {
+        app,
+        action: "quit".into(),
+        automatic: false,
+        override_guard: false,
+    })
+    .unwrap();
+    let mut s = sh.state.lock().unwrap();
+    s.busy.clear();
+    assert!(!s.recovery_summary(1000, 11.).can_hide);
+}
+
+#[test]
+fn recovered_pause_records_keep_the_incident_until_a_fresh_dismissal_window() {
+    use memory_rescue::policy::Sample;
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    let app:memory_rescue::platform::Application=serde_json::from_value(serde_json::json!({"id":"1000:1","unit":"app-test.scope","label":"test","uid":1000,"relative":"unused","inode":1,"memory":1,"anon":1,"swap":0,"growth":0,"frozen":true,"owned":true,"eligible":true,"reason":"","members":[]})).unwrap();
+    let sample = |at| Sample {
+        at,
+        total: 16 << 30,
+        available: 4 << 30,
+        full_us: 0,
+    };
+    let mut s = sh.state.lock().unwrap();
+    s.saved.paused.insert(app.id.clone(), app);
+    for at in 0..=12 {
+        s.policies
+            .entry(1000)
+            .or_default()
+            .severity(sample(at as f64));
+        s.sample = Some(sample(at as f64));
+        assert!(!s.recovery_summary(1000, at as f64).can_hide);
+    }
+    s.saved.paused.clear();
+    assert!(!s.recovery_summary(1000, 12.).can_hide);
+    for at in 13..=22 {
+        s.policies
+            .get_mut(&1000)
+            .unwrap()
+            .severity(sample(at as f64));
+        s.sample = Some(sample(at as f64));
+        s.recovery_summary(1000, at as f64);
+    }
+    assert!(s.recovery_summary(1000, 22.).can_hide);
+}
+
+#[test]
+fn failed_activation_save_does_not_remove_suspension() {
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    sh.configure(1000, Mode::Emergency, None).unwrap();
+    sh.prepare_quit(1000).unwrap();
+    std::fs::create_dir(dir.path().join("state.new")).unwrap();
+    assert!(sh.activate_session(1000).is_err());
+    assert!(sh.state.lock().unwrap().saved.suspended.contains(&1000));
+    assert_eq!(sh.status(1000)["configured_mode"], "emergency");
+    assert_eq!(sh.status(1000)["mode"], "observe");
 }

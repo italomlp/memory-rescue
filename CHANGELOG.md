@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3 — recovery progress and persistent preferences
+
+- Show required RAM headroom, remaining shortfall, individual blockers and a controller-driven ten-second recovery countdown.
+- Separate configured mode from effective mode; Quit suspends intervention without overwriting saved preferences.
+- Restore saved settings on reopening/login, retain same-boot suspension through controller restarts, and report unsaved/saved changes.
+- Sort actual application rows by RAM, collapse unsupported groups, and replace silent truncation with explicit loading.
+- Add recovery, restart, failed-write, multi-user and GTK concurrency/focus regressions.
+
 ## 0.1.2 — release automation and product cleanup
 
 - Removed the preview button, tray action and CLI command. Synthetic recovery fixtures now exist only in tests.

@@ -49,3 +49,11 @@ User clarified that the preview was only for local inspection. Remove every inst
 ## 12. Automated Ubuntu releases (0.1.2)
 
 GitHub Actions uses Ubuntu 24.04 amd64, mise for Rust and apt for native dependencies. Main/PR/manual runs test and package; matching version-tag runs also publish a prerelease. Validate Cargo/Debian/tag version consistency before publishing. Pin external actions to commits; grant contents write only to the publishing job. Upload the Debian package, tracked-source archive and checksums. Releases stay private with the repository; workload acceptance remains the user's trial responsibility.
+
+## 13. Recovery progress and persistent preferences (0.1.3)
+
+The controller owns an additive structured recovery summary: available/required/additional bytes, blockers, owned-pause and user-pending counts, ten-second elapsed/remaining time and can_hide. Existing can_close is the same decision. Dismissal timing is separate from emergency-budget timing, begins only once pauses/actions resolve and current memory/PSI meet recovery requirements, and resets for stale/missing observations, renewed pressure, new actions or measurement gaps. Hide window preserves tray monitoring.
+
+Quit now persists a boot-scoped suspension, retaining configured mode and thresholds. Status separates configured/effective modes and suspension. ActivateSession authenticates its caller, requires an active local graphical session and restores only that caller's already authorized preference. Same-boot restart retains Quit; frontend activation or authorized Apply clears it. Boot migration clears suspension while retaining preferences. Configuration is published in memory only after its candidate snapshot saves successfully.
+
+The GTK frontend serializes activation, settings application and Quit; discards status responses sampled before a completed Apply; sorts actual retained rows by charged memory; groups unsupported rows under a collapsed expander; and uses explicit incremental loading, always retaining owned and keyboard-focused rows. New tests remain offline; no product preview is added.

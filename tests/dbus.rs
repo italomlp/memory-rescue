@@ -33,6 +33,12 @@ fn private_bus_authenticates_status_and_rejects_unknown_targets() {
     let v: serde_json::Value = serde_json::from_str(&status).unwrap();
     assert_eq!(v["mode"], "observe");
     assert_eq!(v["paused_count"], 0);
+    assert_eq!(v["configured_mode"], "observe");
+    assert_eq!(v["effective_mode"], v["mode"]);
+    assert_eq!(v["can_close"], v["recovery"]["can_hide"]);
+    assert!(proxy
+        .call::<_, _, ()>("ActivateSession", &(1001u32,))
+        .is_err());
     assert!(proxy
         .call::<_, _, ()>("Action", &("missing:identity", "pause", false))
         .is_err());

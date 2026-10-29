@@ -220,6 +220,12 @@ impl Policy {
         }
         Decision::None
     }
+    pub fn pressure_ready(&self) -> bool {
+        self.history
+            .front()
+            .zip(self.history.back())
+            .is_some_and(|(a, b)| b.at - a.at >= 0.99)
+    }
     pub fn can_close(&self, at: f64, paused: usize) -> bool {
         paused == 0 && self.stable_since.is_some_and(|t| at - t >= 10.)
     }

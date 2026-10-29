@@ -1,6 +1,7 @@
 use crate::{
     platform::{self, Application},
     policy::{automatic_allowed, Candidate, Decision, Mode, Policy, Sample, Severity, Thresholds},
+    recovery::{Dismissal, Recovery, RecoveryInput},
     store::{Saved, Store},
 };
 use anyhow::{bail, Context, Result};
@@ -26,6 +27,7 @@ pub struct State {
     pub saved: Saved,
     pub apps: BTreeMap<u32, Vec<Application>>,
     pub policies: BTreeMap<u32, Policy>,
+    pub dismissals: BTreeMap<u32, Dismissal>,
     pub host_policy: Policy,
     pub last_auto_action: Option<f64>,
     pub sample: Option<Sample>,
@@ -45,6 +47,76 @@ pub struct Shared {
     pub reclaim: SyncSender<Application>,
     pub native: SyncSender<Application>,
     pub logger: SyncSender<(u32, String, String, String)>,
+}
+impl State {
+    pub fn recovery_summary(&mut self, uid: u32, now: f64) -> Recovery {
+        let cfg = self.saved.users.get(&uid).cloned().unwrap_or_default();
+        let prefix = format!("{uid}:");
+        let pending = self
+            .busy
+            .iter()
+            .filter(|id| id.starts_with(&prefix))
+            .count();
+        let paused = self.saved.paused.values().filter(|a| a.uid == uid).count();
+        if paused > 0 {
+            self.incidents.insert(uid);
+        }
+        let required = self.incidents.contains(&uid);
+        let sample = self.sample.clone();
+        let full = self
+            .policies
+            .get(&uid)
+            .map(|p| p.full_fraction)
+            .unwrap_or(0.);
+        let ready = self.policies.get(&uid).is_some_and(|p| p.pressure_ready());
+        self.dismissals
+            .entry(uid)
+            .or_default()
+            .observe(RecoveryInput {
+                required,
+                sample: sample.as_ref(),
+                now,
+                thresholds: &cfg.thresholds,
+                full_fraction: full,
+                pressure_ready: ready,
+                paused,
+                pending,
+            })
+    }
+    pub fn intervention_decision(
+        &mut self,
+        uid: u32,
+        now: f64,
+        severity: Severity,
+        apps: &[Candidate],
+    ) -> Decision {
+        let mode = effective_mode(self, uid);
+        if mode == Mode::Emergency && severity == Severity::Emergency {
+            let mut eligible: Vec<_> = apps
+                .iter()
+                .filter(|a| {
+                    a.eligible
+                        && (!a.frozen || a.owned)
+                        && self.saved.host_budget.can_attempt(now, &a.id)
+                })
+                .collect();
+            eligible.sort_by(|a, b| {
+                b.anon
+                    .cmp(&a.anon)
+                    .then(b.growth.cmp(&a.growth))
+                    .then(a.id.cmp(&b.id))
+            });
+            eligible
+                .first()
+                .map(|a| Decision::Kill(a.id.clone()))
+                .unwrap_or(Decision::None)
+        } else {
+            self.policies
+                .entry(uid)
+                .or_default()
+                .decide(now, severity, mode, apps)
+        }
+    }
 }
 impl Shared {
     pub fn persist(&self) -> Result<()> {
@@ -75,6 +147,7 @@ impl Shared {
         if !s.busy.insert(task.app.id.clone()) {
             bail!("An action is already in progress for this scope")
         };
+        s.dismissals.entry(task.app.uid).or_default().invalidate();
         if let Err(e) = self.tx.try_send(task.clone()) {
             s.busy.remove(&task.app.id);
             bail!("Action queue is busy: {e}")
@@ -82,13 +155,21 @@ impl Shared {
         Ok(())
     }
     pub fn status(&self, uid: u32) -> Value {
-        let s = self.state.lock().unwrap();
+        let mut s = self.state.lock().unwrap();
         let cfg = s.saved.users.get(&uid).cloned().unwrap_or_default();
+        let effective = effective_mode(&s, uid);
         let paused = s.saved.paused.values().filter(|a| a.uid == uid).count();
         let now = platform::uptime();
+        let prefix = format!("{uid}:");
+        let pending: Vec<_> = s
+            .busy
+            .iter()
+            .filter(|id| id.starts_with(&prefix))
+            .cloned()
+            .collect();
+        let recovery = s.recovery_summary(uid, now);
+        let can_close = recovery.can_hide;
         let p = s.policies.get(&uid);
-        let can_close =
-            paused == 0 && (!s.incidents.contains(&uid) || p.is_some_and(|p| p.can_close(now, 0)));
         let mut apps = s.apps.get(&uid).cloned().unwrap_or_default();
         for a in s.saved.paused.values().filter(|a| a.uid == uid) {
             if !apps.iter().any(|b| b.id == a.id) {
@@ -98,30 +179,65 @@ impl Shared {
                 apps.push(a)
             }
         }
-        json!({"version":env!("CARGO_PKG_VERSION"),"mode":cfg.mode,"thresholds":cfg.thresholds,"sample":s.sample,"severity":p.map(|p|p.current).unwrap_or_default(),"memory_full_fraction":p.map(|p|p.full_fraction).unwrap_or(0.),"growth_bps":p.map(|p|p.growth_bps).unwrap_or(0.),"runway_seconds":p.and_then(|p|p.runway),"applications":apps,"paused_count":paused,"can_close":can_close,"dialog_required":s.incidents.contains(&uid)||paused>0,"uninstalling":s.saved.uninstalling,"active_session":s.active.contains(&uid),"capability_errors":s.errors,"pending":s.busy.iter().collect::<Vec<_>>(),"quit_at":s.quit_at,"kills_this_incident":s.saved.host_budget.kills,"events":s.events.iter().filter(|e|e["uid"]==uid).collect::<Vec<_>>()})
+        json!({"version":env!("CARGO_PKG_VERSION"),"mode":effective,"effective_mode":effective,"configured_mode":cfg.mode,"suspended":s.saved.suspended.contains(&uid),"controller_id":format!("{}:{}",std::process::id(),platform::process_identity(std::process::id()).map(|p|p.start).unwrap_or(0)),"thresholds":cfg.thresholds,"sample":s.sample,"severity":p.map(|p|p.current).unwrap_or_default(),"memory_full_fraction":p.map(|p|p.full_fraction).unwrap_or(0.),"growth_bps":p.map(|p|p.growth_bps).unwrap_or(0.),"runway_seconds":p.and_then(|p|p.runway),"applications":apps,"paused_count":paused,"can_close":can_close,"recovery":recovery,"dialog_required":s.incidents.contains(&uid)||paused>0,"uninstalling":s.saved.uninstalling,"active_session":s.active.contains(&uid),"capability_errors":s.errors,"pending":pending,"quit_at":s.quit_at,"kills_this_incident":s.saved.host_budget.kills,"events":s.events.iter().filter(|e|e["uid"]==uid).collect::<Vec<_>>()})
     }
     pub fn configure(&self, uid: u32, mode: Mode, thresholds: Option<Thresholds>) -> Result<()> {
+        if let Some(t) = &thresholds {
+            t.validate().map_err(anyhow::Error::msg)?;
+        }
+        let io = self.io.lock().unwrap();
         let mut s = self.state.lock().unwrap();
         if mode != Mode::Observe && (!s.errors.is_empty() || !s.active.contains(&uid)) {
             bail!(
                 "Intervention requires a supported platform and an active local graphical session"
             )
-        };
+        }
         if s.saved.uninstalling {
             bail!("Uninstall preparation is active")
-        };
-        let cfg = s.saved.users.entry(uid).or_default();
+        }
+        let mut saved = s.saved.clone();
+        let cfg = saved.users.entry(uid).or_default();
         cfg.mode = mode;
         if let Some(t) = thresholds {
-            t.validate().map_err(anyhow::Error::msg)?;
-            cfg.thresholds = t.clone();
-            if let Some(p) = s.policies.get_mut(&uid) {
-                p.thresholds = t
-            }
+            cfg.thresholds = t;
         }
+        let t = cfg.thresholds.clone();
+        saved.suspended.remove(&uid);
+        Store {
+            dir: self.dir.clone(),
+            saved: saved.clone(),
+        }
+        .save()?;
+        s.saved = saved;
+        if let Some(p) = s.policies.get_mut(&uid) {
+            p.thresholds = t;
+        }
+        s.dismissals.entry(uid).or_default().invalidate();
         drop(s);
-        self.persist()?;
+        drop(io);
         self.event(uid, "mode", "", &format!("{mode:?}"));
+        Ok(())
+    }
+    pub fn activate_session(&self, uid: u32) -> Result<()> {
+        let _io = self.io.lock().unwrap();
+        let mut s = self.state.lock().unwrap();
+        if !s.active.contains(&uid) {
+            bail!("An active local graphical session is required")
+        }
+        if s.saved.uninstalling {
+            bail!("Uninstall preparation is active")
+        }
+        if !s.saved.suspended.contains(&uid) {
+            return Ok(());
+        }
+        let mut saved = s.saved.clone();
+        saved.suspended.remove(&uid);
+        Store {
+            dir: self.dir.clone(),
+            saved: saved.clone(),
+        }
+        .save()?;
+        s.saved = saved;
         Ok(())
     }
     pub fn request(&self, uid: u32, id: &str, action: &str, override_guard: bool) -> Result<()> {
@@ -174,23 +290,40 @@ impl Shared {
         })
     }
     pub fn dismiss(&self, uid: u32) -> Result<()> {
-        if self.status(uid)["can_close"] != true {
-            bail!("Resolve paused applications and wait for stable memory before closing")
-        };
-        self.state.lock().unwrap().incidents.remove(&uid);
+        let mut s = self.state.lock().unwrap();
+        if !s.recovery_summary(uid, platform::uptime()).can_hide {
+            bail!("Resolve paused applications and wait for stable memory before hiding")
+        }
+        s.incidents.remove(&uid);
+        s.dismissals.entry(uid).or_default().invalidate();
         Ok(())
     }
-    /// Disable this user's automation before allowing the resident UI to exit.
+    /// Suspend this user's automation without changing their saved preferences.
     pub fn prepare_quit(&self, uid: u32) -> Result<()> {
+        let io = self.io.lock().unwrap();
         let mut s = self.state.lock().unwrap();
         if !s.active.contains(&uid) {
             bail!("An active local graphical session is required")
         }
-        s.saved.users.entry(uid).or_default().mode = Mode::Observe;
-        let unresolved = s.saved.paused.values().any(|a| a.uid == uid) || !s.busy.is_empty();
+        let mut saved = s.saved.clone();
+        saved.suspended.insert(uid);
+        Store {
+            dir: self.dir.clone(),
+            saved: saved.clone(),
+        }
+        .save()?;
+        s.saved = saved;
+        let prefix = format!("{uid}:");
+        let unresolved = s.saved.paused.values().any(|a| a.uid == uid)
+            || s.busy.iter().any(|id| id.starts_with(&prefix));
         drop(s);
-        self.persist()?;
-        self.event(uid, "quit-request", "", "Automatic intervention disabled");
+        drop(io);
+        self.event(
+            uid,
+            "quit-request",
+            "",
+            "Automatic intervention suspended; saved configuration retained",
+        );
         if unresolved {
             bail!("Resolve paused applications and wait for pending actions before quitting")
         }
@@ -212,6 +345,7 @@ impl Shared {
 }
 pub fn start(dir: PathBuf) -> Result<Arc<Shared>> {
     let store = Store::open(&dir)?;
+    let incidents = store.saved.paused.values().map(|a| a.uid).collect();
     let mut policies = BTreeMap::new();
     for (&uid, c) in &store.saved.users {
         let mut p = Policy::default();
@@ -228,13 +362,14 @@ pub fn start(dir: PathBuf) -> Result<Arc<Shared>> {
             saved: store.saved,
             apps: BTreeMap::new(),
             policies,
+            dismissals: BTreeMap::new(),
             host_policy: Policy::default(),
             last_auto_action: None,
             sample: None,
             active: BTreeSet::new(),
             errors: platform::capabilities(),
             busy: BTreeSet::new(),
-            incidents: BTreeSet::new(),
+            incidents,
             last_resume: BTreeMap::new(),
             quit_at: BTreeMap::new(),
             events: VecDeque::new(),
@@ -405,33 +540,12 @@ pub fn start(dir: PathBuf) -> Result<Arc<Shared>> {
                             eligible: a.eligible,
                         })
                         .collect();
-                    let disabled = s.saved.uninstalling || !s.errors.is_empty();
                     let p = s.policies.entry(uid).or_default();
-                    p.thresholds = cfg.thresholds;
+                    p.thresholds = cfg.thresholds.clone();
                     let sev = p.severity(sample.clone());
-                    let mode = if disabled { Mode::Observe } else { cfg.mode };
-                    let d = if mode == Mode::Emergency && sev == Severity::Emergency {
-                        let mut eligible: Vec<_> = apps
-                            .iter()
-                            .filter(|a| {
-                                a.eligible
-                                    && (!a.frozen || a.owned)
-                                    && s.saved.host_budget.can_attempt(now, &a.id)
-                            })
-                            .collect();
-                        eligible.sort_by(|a, b| {
-                            b.anon
-                                .cmp(&a.anon)
-                                .then(b.growth.cmp(&a.growth))
-                                .then(a.id.cmp(&b.id))
-                        });
-                        eligible
-                            .first()
-                            .map(|a| Decision::Kill(a.id.clone()))
-                            .unwrap_or(Decision::None)
-                    } else {
-                        p.decide(now, sev, mode, &apps)
-                    };
+                    s.recovery_summary(uid, now);
+
+                    let d = s.intervention_decision(uid, now, sev, &apps);
                     let is_kill = matches!(d, Decision::Kill(_));
                     match d {
                         Decision::Pause(id) | Decision::Kill(id) => {
@@ -487,17 +601,18 @@ pub fn start(dir: PathBuf) -> Result<Arc<Shared>> {
     });
     Ok(shared)
 }
+fn effective_mode(s: &State, uid: u32) -> Mode {
+    if s.saved.suspended.contains(&uid) || s.saved.uninstalling || !s.errors.is_empty() {
+        Mode::Observe
+    } else {
+        s.saved.users.get(&uid).map(|c| c.mode).unwrap_or_default()
+    }
+}
 fn automatic_guard(s: &State, t: &Task) -> Result<()> {
     if !t.automatic {
         return Ok(());
     }
-    let mode = s
-        .saved
-        .users
-        .get(&t.app.uid)
-        .cloned()
-        .unwrap_or_default()
-        .mode;
+    let mode = effective_mode(s, t.app.uid);
     let severity = s
         .policies
         .get(&t.app.uid)

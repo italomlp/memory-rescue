@@ -1,4 +1,4 @@
-# Memory Rescue 0.1.2 — Ubuntu trial
+# Memory Rescue 0.1.3 — Ubuntu trial
 
 A small Rust memory-pressure controller with a resident GTK4 recovery dialog. All eligible applications follow the same memory-based ranking; no browser/agent priorities or name-based protection lists are built in. Existing AI/Vivaldi/ZRAM settings are not changed.
 
@@ -16,7 +16,7 @@ mise install
 mise exec -- cargo test --locked
 /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
 ./scripts/build-deb.sh
-sudo apt install ./dist/memory-rescue_0.1.2_amd64.deb
+sudo apt install ./dist/memory-rescue_0.1.3_amd64.deb
 memory-rescue show
 ```
 
@@ -28,7 +28,9 @@ The package enables the system controller at boot. An XDG autostart entry starts
 
 Closing the window leaves the controller and resident frontend running. The tray indicator shows the current mode, paused-app count and controller disconnection. Its menu offers **Open Memory Rescue** and **Quit Memory Rescue**.
 
-Quit disables automatic intervention for your user and exits the frontend. It refuses to exit if paused applications or pending actions need attention. Other users and the shared controller are unaffected. The service does not restart after a normal quit; reopening or the next graphical login starts the frontend again, with your mode now set to observation. Uninstall remains a separate operation.
+Quit suspends automatic intervention for your user and exits the frontend. It refuses to exit if paused applications or your pending actions need attention. Your saved mode and thresholds stay unchanged: reopening or the next graphical login restores them. A controller restart during the same boot retains the suspension. Other users and the shared controller are unaffected. The service does not restart after a normal quit; uninstall remains a separate operation.
+
+Settings show **Unsaved changes** until Apply succeeds, then **Saved for future sessions**. The window distinguishes saved mode, active mode and suspension. Enabling a new intervention mode still requires administrator authorization; session activation can only restore previously authorized preferences. Existing observation settings are preserved during migration; previous choices are not inferred from logs.
 
 The indicator uses StatusNotifierItem/DBusMenu and requires a desktop tray host (provided by Ubuntu's AppIndicator extension). If unavailable, the frontend reports that it is still running and can be reopened from the application menu. No extra GTK3 bindings or indicator helper process are installed.
 
@@ -46,7 +48,9 @@ Application discovery uses user-manager cgroup scopes inside the standard `app.s
 
 The dialog shows charged group memory (including cache/kernel charges), swap, eligibility and ownership of pauses. Pause requests are confirmed by cgroup state; pausing does not itself release memory. Reclaim runs in bounded batches on a separate worker and may fail or recover less than requested. Swap/ZRAM are detected but never configured.
 
-Resume uses conservative headroom assuming the group's swapped pages might return, then observes at least one second before another resume. Estimates exclude new allocations. Close is allowed only after all owned pauses are resolved and memory is stable. On Wayland, compositor policies can prevent automatic focus; the application-menu entry remains available. This does not impose a desktop-wide modal lock.
+Resume uses conservative headroom assuming the group's swapped pages might return, then observes at least one second before another resume. Estimates exclude new allocations. The recovery panel shows available RAM, required headroom, additional available memory needed, unresolved pauses/actions, and each remaining blocker. Required amounts round upward. **Hide window** becomes available after all owned pauses and your pending actions resolve and fresh measurements show headroom above the configured target with full PSI below 1% for ten consecutive seconds. A visible countdown/progress bar explains the wait. New actions, stale samples or renewed pressure reset it; this timer is independent of the sixty-second emergency-budget reset.
+
+Applications are sorted by current charged RAM, largest first, with live row reordering. Groups without actions live in a collapsed **Other processes** section with reasons. Show-more controls load additional rows; owned pauses and keyboard-focused rows are never hidden by pagination. On Wayland, compositor policies can prevent automatic focus; the application-menu entry remains available. This does not impose a desktop-wide modal lock.
 
 Graceful Quit tries a matching application's exported GTK quit action, then SIGTERM. Force Quit appears after eight seconds for running applications, or immediately for tool-paused ones. Graceful closure is not guaranteed to save work.
 

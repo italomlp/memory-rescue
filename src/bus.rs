@@ -132,6 +132,13 @@ impl Api {
         let uid = caller(&header)?;
         self.shared.dismiss(uid).map_err(denied)
     }
+    fn activate_session(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        let uid = caller(&header)?;
+        if !platform::active_graphical(uid) {
+            return Err(denied("An active local graphical session is required"));
+        }
+        self.shared.activate_session(uid).map_err(denied)
+    }
     fn prepare_quit(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
         let uid = caller(&header)?;
         self.shared.prepare_quit(uid).map_err(denied)

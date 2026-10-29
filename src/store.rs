@@ -24,6 +24,7 @@ pub struct UserConfig {
 pub struct Saved {
     pub boot: String,
     pub users: BTreeMap<u32, UserConfig>,
+    pub suspended: BTreeSet<u32>,
     pub paused: BTreeMap<String, Application>,
     pub uninstalling: bool,
     pub host_budget: HostBudget,
@@ -54,6 +55,7 @@ impl Store {
         if saved.boot != boot {
             saved.boot = boot;
             saved.paused.clear();
+            saved.suspended.clear();
             saved.host_budget = HostBudget::default();
             saved.uninstalling = false;
             for cfg in saved.users.values_mut() {

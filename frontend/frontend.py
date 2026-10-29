@@ -4,14 +4,14 @@ os.environ['PYTHONDONTWRITEBYTECODE']='1'
 import gi
 gi.require_version('Gtk','4.0')
 from gi.repository import Gtk,Gio,GLib
-from ui_model import format_bytes,actions_for,may_dismiss,may_quit
+from ui_model import format_bytes,actions_for,may_dismiss,may_quit,recovery_text,application_groups,SettingsDraft
 import client
 LABELS={'pause':'Pause','resume':'Resume','quit':'Quit','force-quit':'Force Quit'}
 class Rescue(Gtk.Application):
  def __init__(self):
   super().__init__(application_id='io.github.memoryrescue.UI',flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
   self.connect('activate',self.activate_ui);self.connect('command-line',self.command_line)
-  self.window=None;self.snapshot={};self.polling=False;self.rows={};self.previous_mode=None;self.required=False;self.tray=None;self.connected=False;self.quitting=False
+  self.window=None;self.snapshot={};self.polling=False;self.rows={};self.previous_mode=None;self.required=False;self.tray=None;self.connected=False;self.quitting=False;self.settings=SettingsDraft();self.updating_controls=False;self.applying=False;self.session_id=None;self.main_limit=100;self.other_limit=100;self.status_generation=0;self.lifecycle=threading.Lock()
  def command_line(self,app,cmd):
   arguments=cmd.get_arguments()
   if any(a not in ('--background','--show') for a in arguments[1:]):
@@ -27,17 +27,28 @@ class Rescue(Gtk.Application):
   outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=14,margin_top=20,margin_bottom=20,margin_start=24,margin_end=24);self.window.set_child(outer)
   title=Gtk.Label(label='Memory Rescue',xalign=0);title.add_css_class('title-1');outer.append(title)
   self.summary=Gtk.Label(label='Connecting to controller…',xalign=0,wrap=True);outer.append(self.summary)
-  self.recovery=Gtk.Label(xalign=0,wrap=True);self.recovery.add_css_class('warning');outer.append(self.recovery)
+  panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,margin_top=6,margin_bottom=6)
+  self.recovery=Gtk.Label(xalign=0,wrap=True);self.recovery.add_css_class('heading');panel.append(self.recovery)
+  self.stability=Gtk.ProgressBar();panel.append(self.stability);outer.append(panel)
   self.message=Gtk.Label(xalign=0,wrap=True);self.message.add_css_class('warning');outer.append(self.message)
   controls=Gtk.Box(spacing=12);self.auto=Gtk.CheckButton(label='Automatically pause applications');self.emergency=Gtk.CheckButton(label='Allow emergency force-quit (up to two apps)');self.auto.connect('toggled',lambda *_:self.emergency.set_sensitive(self.auto.get_active()));controls.append(self.auto);controls.append(self.emergency)
-  apply=Gtk.Button(label='Apply');apply.connect('clicked',self.apply_mode);controls.append(apply);outer.append(controls)
+  self.apply_button=Gtk.Button(label='Apply');self.apply_button.connect('clicked',self.apply_mode);controls.append(self.apply_button);outer.append(controls)
+  self.auto.connect('toggled',self.settings_changed);self.emergency.connect('toggled',self.settings_changed)
+  self.settings_label=Gtk.Label(xalign=0,wrap=True);outer.append(self.settings_label)
   helptext=Gtk.Label(label='Pausing stops activity but retains RAM. Reclamation is best-effort. All eligible applications use the same policy.',xalign=0,wrap=True);helptext.add_css_class('dim-label');outer.append(helptext)
   self.list=Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE);self.list.add_css_class('boxed-list')
-  scroll=Gtk.ScrolledWindow(vexpand=True);scroll.set_child(self.list);outer.append(scroll)
+  self.list.set_sort_func(self.sort_rows)
+  self.other_list=Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE);self.other_list.set_sort_func(self.sort_rows)
+  self.other=Gtk.Expander(label='Other processes — no available actions (0)',expanded=False);self.other.connect('notify::expanded',lambda *_:self.render_lists(self.snapshot));
+  other_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8);other_box.append(self.other_list)
+  self.more_other=Gtk.Button(label='Show more processes');self.more_other.connect('clicked',lambda *_:self.load_more(False));other_box.append(self.more_other);self.other.set_child(other_box)
+  self.more_main=Gtk.Button(label='Show more applications');self.more_main.connect('clicked',lambda *_:self.load_more(True))
+  lists=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);lists.append(self.list);lists.append(self.more_main);lists.append(self.other)
+  scroll=Gtk.ScrolledWindow(vexpand=True);scroll.set_child(lists);outer.append(scroll)
   self.detail=Gtk.Label(xalign=0,wrap=True);self.detail.add_css_class('dim-label');outer.append(self.detail)
   bottom=Gtk.Box(spacing=10);export=Gtk.Button(label='Export logs');export.connect('clicked',self.export_logs);bottom.append(export)
   uninstall=Gtk.Button(label='Uninstall Completely');uninstall.connect('clicked',self.uninstall);bottom.append(uninstall)
-  spacer=Gtk.Box(hexpand=True);bottom.append(spacer);self.close_button=Gtk.Button(label='Close');self.close_button.connect('clicked',lambda *_:self.close_request());bottom.append(self.close_button);outer.append(bottom)
+  spacer=Gtk.Box(hexpand=True);bottom.append(spacer);self.close_button=Gtk.Button(label='Hide window');self.close_button.connect('clicked',lambda *_:self.close_request());bottom.append(self.close_button);outer.append(bottom)
   try:
    from tray import Tray
    self.tray=Tray(self.window.present,self.request_quit,self.tray_available)
@@ -55,18 +66,31 @@ class Rescue(Gtk.Application):
    except Exception as e:GLib.idle_add(self.error,str(e))
   threading.Thread(target=job,daemon=True).start()
  def error(self,text):self.message.set_text(text);return False
+ def read_status(self):
+  with self.lifecycle:
+   result=client.status()
+   ident=result.get('controller_id')
+   if not self.quitting and ident and ident!=self.session_id and result.get('active_session') and not result.get('uninstalling'):
+    client.call('ActivateSession');self.session_id=ident;result=client.status()
+   return result
+ def prepare_exit(self):
+  with self.lifecycle:client.call('PrepareQuit')
+ def deliver_status(self,result,generation):
+  if generation!=self.status_generation:self.polling=False;return False
+  return self.render(result)
  def poll(self):
   if self.polling:return True
-  self.polling=True
+  self.polling=True;generation=self.status_generation
   def job():
    try:
-    result=client.status();GLib.idle_add(self.render,result)
+    result=self.read_status()
+    GLib.idle_add(self.deliver_status,result,generation)
    except Exception as e:GLib.idle_add(self.connection_error,str(e))
   threading.Thread(target=job,daemon=True).start();return True
  def connection_error(self,text):
   self.polling=False;self.connected=False
   if self.tray:self.tray.update(self.snapshot,False)
-  self.message.set_text('Controller unavailable. Existing pauses may still need recovery. '+text);self.close_button.set_sensitive(not self.snapshot.get('paused_count'));return False
+  self.message.set_text('Controller unavailable. Existing pauses may still need recovery. '+text);self.close_button.set_sensitive(False);self.recovery.set_text(recovery_text(self.snapshot,False)[0]);self.stability.set_fraction(0);self.apply_button.set_sensitive(False);return False
  def render(self,status):
   self.polling=False;self.connected=True;self.snapshot=status
   if self.tray:self.tray.update(status)
@@ -74,16 +98,12 @@ class Rescue(Gtk.Application):
   self.summary.set_text(f"{format_bytes(s.get('available'))} available of {format_bytes(s.get('total'))}  ·  Memory stalls {pressure:.1f}%  ·  Mode: {status.get('mode','unknown')}  ·  {status.get('paused_count',0)} paused")
   if status.get('capability_errors'):self.message.set_text('Unsupported for intervention: '+'; '.join(status['capability_errors']))
   elif status.get('uninstalling'):self.message.set_text('Uninstall preparation: automatic intervention is disabled. Resolve remaining pauses, then retry Uninstall Completely. Cancel with memory-rescue cancel-uninstall.')
-  if status.get('mode')!=self.previous_mode:
-   self.auto.set_active(status.get('mode') in ('pause','emergency'));self.emergency.set_active(status.get('mode')=='emergency');self.emergency.set_sensitive(self.auto.get_active());self.previous_mode=status.get('mode')
-  paused=status.get('paused_count',0)
-  notice=(f'{paused} application(s) paused. Resume them when headroom permits, or Force Quit to release their memory. This window stays open until all pauses are resolved and memory is stable.' if paused else 'Waiting for stable memory: sufficient headroom and low stalls for 10 seconds.' if status.get('dialog_required') and not may_dismiss(status) else 'Closing this window keeps Memory Rescue running in the tray. Use the tray menu to quit.')
-  self.recovery.set_text(notice)
-  applications=sorted(status.get('applications',[]),key=lambda a:(not a.get('owned'),-a.get('memory',0)))[:200]
-  ids={a['id'] for a in applications}
-  for ident in list(self.rows):
-   if ident not in ids:self.list.remove(self.rows.pop(ident)['row'])
-  for app in applications:self.render_row(app,status)
+  self.settings.receive(status.get('configured_mode',status.get('mode','observe')))
+  self.updating_controls=True
+  self.auto.set_active(self.settings.mode in ('pause','emergency'));self.emergency.set_active(self.settings.mode=='emergency');self.emergency.set_sensitive(self.auto.get_active() and not self.applying);self.auto.set_sensitive(not self.applying)
+  self.updating_controls=False;self.update_settings_label()
+  text,progress=recovery_text(status,True);self.recovery.set_text(text);self.stability.set_fraction(progress);self.stability.set_visible(bool(status.get('dialog_required')))
+  self.render_lists(status)
   self.close_button.set_sensitive(may_dismiss(status))
   events=status.get('events',[]);last=events[-1] if events else None
   estimate='Resume estimates cannot predict future allocations. Applications are resumed one at a time.'
@@ -91,15 +111,47 @@ class Rescue(Gtk.Application):
   if status.get('dialog_required') and not self.required:self.window.present()
   self.required=bool(status.get('dialog_required'))
   return False
- def render_row(self,app,status):
+ def sort_rows(self,a,b):
+  ka=(-a.memory,a.ident);kb=(-b.memory,b.ident)
+  return (ka>kb)-(ka<kb)
+ def load_more(self,main):
+  if main:self.main_limit+=100
+  else:self.other_limit+=100
+  self.render_lists(self.snapshot)
+ def render_lists(self,status):
+  main,other=application_groups(status.get('applications',[]),status)
+  self.other.set_label(f'Other processes — no available actions ({len(other)})')
+  focus=self.window.get_focus()
+  focused_row=focus.get_ancestor(Gtk.ListBoxRow) if focus else None
+  focused_id=getattr(focused_row,'ident',None)
+  shown=main[:self.main_limit];ids={a['id'] for a in shown}
+  shown += [a for a in main if (a.get('owned') or a['id']==focused_id) and a['id'] not in ids]
+  targets=[(a,self.list) for a in shown]
+  if self.other.get_expanded():targets += [(a,self.other_list) for a in other[:self.other_limit]]
+  wanted={a['id'] for a,_ in targets}
+  # Retain existing collapsed rows for expansion/focus stability, but drop exited groups.
+  all_ids={a['id'] for a in status.get('applications',[])}
+  for ident in list(self.rows):
+   row=self.rows[ident]['row'];parent=row.get_parent()
+   if ident not in wanted and (parent==self.list or self.other.get_expanded() or ident not in all_ids):
+    parent.remove(row);del self.rows[ident]
+  for app,target in targets:self.render_row(app,status,target)
+  self.list.invalidate_sort();self.other_list.invalidate_sort()
+  self.more_main.set_visible(len(shown)<len(main));self.more_main.set_label(f'Show more applications ({len(main)-len(shown)} remaining)')
+  self.more_other.set_visible(self.other_limit<len(other));self.more_other.set_label(f'Show more processes ({max(0,len(other)-self.other_limit)} remaining)')
+ def render_row(self,app,status,target):
   ident=app['id'];r=self.rows.get(ident)
   if not r:
-   row=Gtk.ListBoxRow();box=Gtk.Box(spacing=16,margin_top=12,margin_bottom=12,margin_start=14,margin_end=14);row.set_child(box)
+   row=Gtk.ListBoxRow();row.memory=app.get('memory',0);row.ident=ident;box=Gtk.Box(spacing=16,margin_top=12,margin_bottom=12,margin_start=14,margin_end=14);row.set_child(box)
    text=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4,hexpand=True);label=Gtk.Label(xalign=0);label.add_css_class('heading');sub=Gtk.Label(xalign=0,wrap=True);sub.add_css_class('dim-label');text.append(label);text.append(sub);box.append(text)
-   buttons=Gtk.Box(spacing=6);box.append(buttons);r={'row':row,'label':label,'sub':sub,'buttons':buttons,'actions':None};self.rows[ident]=r;self.list.append(row)
+   buttons=Gtk.Box(spacing=6);box.append(buttons);r={'row':row,'label':label,'sub':sub,'buttons':buttons,'actions':None};self.rows[ident]=r;target.append(row)
+  row=r['row'];row.memory=app.get('memory',0);row.ident=ident
+  if row.get_parent()!=target:
+   row.get_parent().remove(row);target.append(row)
   state='Paused' if app.get('frozen') else 'Pausing' if app.get('owned') else 'Running'
   r['label'].set_text(f"{app['label']}  ·  {format_bytes(app.get('memory'))} RAM  ·  {format_bytes(app.get('swap'))} swap  ·  {state}")
-  extra=(' — '+app.get('reason','') if app.get('reason') else '')
+  reason=app.get('reason') or ('No supported actions for this group' if not actions_for(app,status) else '')
+  extra=(' — '+reason if reason else '')
   if app.get('owned'):
    projected=max(0,(status.get('sample') or {}).get('available',0)-app.get('swap',0))
    extra+=f' — If all swapped pages return: ~{format_bytes(projected)} headroom; new allocations excluded.'
@@ -123,38 +175,70 @@ class Rescue(Gtk.Application):
   dialog.connect('response',respond);dialog.present()
  def act(self,ident,action):
   def perform():
-   self.work(lambda:client.call('Action','(ssb)',(ident,action,False)),lambda _:self.poll())
+   def job():
+    with self.lifecycle:
+     if self.quitting:raise RuntimeError('Memory Rescue is quitting')
+     return client.call('Action','(ssb)',(ident,action,False))
+   self.work(job,lambda _:self.poll())
   if action=='force-quit':self.confirm('Force quit this application?','The entire application group will be terminated. Unsaved work may be lost.',perform)
   else:perform()
- def apply_mode(self,*_):
+ def settings_changed(self,*_):
+  if self.updating_controls:return
   mode='emergency' if self.auto.get_active() and self.emergency.get_active() else 'pause' if self.auto.get_active() else 'observe'
+  self.settings.edit(mode);self.update_settings_label()
+ def update_settings_label(self):
+  saved=self.settings.configured or 'observe';effective=self.snapshot.get('effective_mode',self.snapshot.get('mode','observe'))
+  state='Suspended until reopened' if self.snapshot.get('suspended') else f'Active: {effective}'
+  prefix='Saving…' if self.applying else 'Unsaved changes' if self.settings.dirty else 'Saved for future sessions'
+  self.settings_label.set_text(f'{prefix} · Saved mode: {saved} · {state}')
+  self.apply_button.set_sensitive(self.connected and not self.applying and (self.settings.dirty or bool(self.snapshot.get('suspended'))))
+ def apply_mode(self,*_):
+  if self.applying or self.quitting:return
+  mode=self.settings.mode
   def apply():
-   self.work(lambda:client.call('SetMode','(s)',(mode,),120000),lambda _:self.poll())
+   self.applying=True;self.auto.set_sensitive(False);self.emergency.set_sensitive(False);self.update_settings_label()
+   def job():
+    try:
+     with self.lifecycle:
+      if self.quitting:raise RuntimeError('Memory Rescue is quitting')
+      client.call('SetMode','(s)',(mode,),120000)
+    except Exception as e:
+     GLib.idle_add(self.settings_failed,str(e));return
+    GLib.idle_add(self.settings_saved,mode)
+   threading.Thread(target=job,daemon=True).start()
   if mode!='observe':self.confirm('Enable automatic intervention?','Any eligible application may be paused.'+(' Emergency mode may force-quit up to two applications and lose unsaved work.' if mode=='emergency' else ''),apply)
   else:apply()
+ def settings_failed(self,text):
+  self.applying=False;self.error('Settings were not saved: '+text);self.auto.set_sensitive(True);self.emergency.set_sensitive(self.auto.get_active());self.update_settings_label();return False
+ def settings_saved(self,mode):
+  self.status_generation+=1
+  self.applying=False;self.settings.saved(mode);self.message.set_text('');self.auto.set_sensitive(True);self.emergency.set_sensitive(self.auto.get_active());self.update_settings_label();self.poll();return False
  def close_request(self,*_):
-  if not may_dismiss(self.snapshot):self.message.set_text('Resolve all tool-paused applications and wait for stable memory before closing.');return True
-  self.work(lambda:client.call('Dismiss'),lambda _:self.window.set_visible(False))
+  if not may_dismiss(self.snapshot):self.message.set_text('Resolve all tool-paused applications and wait for stable memory before hiding the window.');return True
+  self.work(lambda:client.call('Dismiss'),lambda _:self.hide_window())
   return True
+ def hide_window(self):
+  self.window.set_visible(False);self.required=False
  def tray_available(self,available):
   if not available:
    self.message.set_text('Tray host unavailable. Memory Rescue is still running; reopen it from the application menu.')
  def request_quit(self):
   self.window.present()
   if self.quitting:return
+  if self.applying:self.error('Wait for settings to finish saving before quitting.');return
   if not self.connected or not may_quit(self.snapshot):
    self.error('Resolve paused applications and pending actions before quitting. If the controller is unavailable, use the recovery CLI.');return
   def perform():
-   self.quitting=True
+   self.quitting=True;self.status_generation+=1
    def job():
-    try:client.call('PrepareQuit')
+    try:self.prepare_exit()
     except Exception as e:
      def failed(message=str(e)):
       self.quitting=False;self.error(message);self.poll();return False
      GLib.idle_add(failed);return
     GLib.idle_add(self.finish_quit)
    threading.Thread(target=job,daemon=True).start()
-  self.confirm('Quit Memory Rescue?','Automatic intervention for your user will be disabled. The tray and recovery window will close. The shared controller remains installed. Reopening starts in observation mode.',perform)
+  self.confirm('Quit Memory Rescue?','Automatic intervention for your user will be suspended. Your saved mode and thresholds will be restored when you reopen Memory Rescue or sign in again. Resolve any paused applications before quitting.',perform)
  def finish_quit(self):
   if self.tray:self.tray.close()
   self.quit();return False
