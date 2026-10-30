@@ -2,7 +2,11 @@
 set -eu
 [ -z "${DPKG_ROOT:-}" ] || exit 0
 case "$1" in remove|upgrade|deconfigure)
- /usr/bin/memory-rescue-controller --prepare-removal
+ if [ "$1" = upgrade ]; then
+  /usr/bin/memory-rescue-controller --prepare-upgrade
+ else
+  /usr/bin/memory-rescue-controller --prepare-removal
+ fi
  loginctl list-users --no-legend --no-pager | while read -r uid rest; do
   case "$uid" in *[!0-9]*|'') continue;; esac
   systemctl --user --machine="$uid@.host" stop memory-rescue-ui.service 2>/dev/null || true

@@ -11,7 +11,7 @@ class Rescue(Gtk.Application):
  def __init__(self):
   super().__init__(application_id='io.github.memoryrescue.UI',flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
   self.connect('activate',self.activate_ui);self.connect('command-line',self.command_line)
-  self.window=None;self.snapshot={};self.polling=False;self.rows={};self.previous_mode=None;self.required=False;self.tray=None;self.connected=False;self.quitting=False;self.settings=SettingsDraft();self.updating_controls=False;self.applying=False;self.session_id=None;self.main_limit=100;self.other_limit=100;self.status_generation=0;self.lifecycle=threading.Lock()
+  self.window=None;self.snapshot={};self.polling=False;self.rows={};self.previous_mode=None;self.required=False;self.tray=None;self.connected=False;self.quitting=False;self.settings=SettingsDraft();self.updating_controls=False;self.applying=False;self.session_id=None;self.main_limit=100;self.other_limit=100;self.status_generation=0;self.lifecycle=threading.Lock();self.workspace=None;self.integration=(True,None,None);self.integration_polling=False;self.integration_action=False;self.integration_setup_attempted=False;self.integration_restore_attempted=False;self.integration_controller=None
  def command_line(self,app,cmd):
   arguments=cmd.get_arguments()
   if any(a not in ('--background','--show') for a in arguments[1:]):
@@ -27,6 +27,7 @@ class Rescue(Gtk.Application):
   outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=14,margin_top=20,margin_bottom=20,margin_start=24,margin_end=24);self.window.set_child(outer)
   title=Gtk.Label(label='Memory Rescue',xalign=0);title.add_css_class('title-1');outer.append(title)
   self.summary=Gtk.Label(label='Connecting to controller…',xalign=0,wrap=True);outer.append(self.summary)
+  self.integration_label=Gtk.Label(label='Checking workspace integration…',xalign=0,wrap=True);self.integration_label.add_css_class('dim-label');outer.append(self.integration_label)
   panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,margin_top=6,margin_bottom=6)
   self.recovery=Gtk.Label(xalign=0,wrap=True);self.recovery.add_css_class('heading');panel.append(self.recovery)
   self.stability=Gtk.ProgressBar();panel.append(self.stability);outer.append(panel)
@@ -50,10 +51,57 @@ class Rescue(Gtk.Application):
   uninstall=Gtk.Button(label='Uninstall Completely');uninstall.connect('clicked',self.uninstall);bottom.append(uninstall)
   spacer=Gtk.Box(hexpand=True);bottom.append(spacer);self.close_button=Gtk.Button(label='Hide window');self.close_button.connect('clicked',lambda *_:self.close_request());bottom.append(self.close_button);outer.append(bottom)
   try:
+   from workspace import WorkspacePublisher
+   self.workspace=WorkspacePublisher()
+  except Exception as e:self.error('Workspace integration unavailable: '+str(e))
+  try:
    from tray import Tray
    self.tray=Tray(self.window.present,self.request_quit,self.tray_available)
   except Exception as e:self.error('Tray unavailable: '+str(e))
-  self.poll();GLib.timeout_add(1000,self.poll)
+  self.poll();GLib.timeout_add(1000,self.poll);self.poll_integration();GLib.timeout_add_seconds(10,self.poll_integration)
+ def update_integration(self):
+  from workspace import integration_message
+  self.integration_label.set_text(integration_message(*self.integration,self.connected))
+ def poll_integration(self):
+  if self.integration_polling:return True
+  self.integration_polling=True
+  def complete(value):
+   self.integration=value;self.integration_polling=False;self.update_integration()
+  from workspace import read_integration_status
+  self.work(read_integration_status,complete)
+  return True
+ def manage_extension(self,status):
+  if self.integration_action or self.quitting or not status.get('active_session'):return
+  uninstalling=status.get('uninstalling',False);record=status.get('extension_record')
+  if uninstalling:
+   if status.get('upgrading'):return
+   if not record or status.get('paused_count') or status.get('pending') or self.integration_restore_attempted:return
+   self.integration_restore_attempted=True;operation='restore'
+  else:
+   self.integration_restore_attempted=False
+   if self.integration_setup_attempted:return
+   self.integration_setup_attempted=True;operation='setup'
+  self.integration_action=True
+  def job():
+   try:
+    from extension_control import setup,restore
+    result=restore(client,record) if operation=='restore' else setup(client,record)
+    def complete():
+     self.integration_action=False
+     if operation=='restore':self.message.set_text(result+' Retry Uninstall Completely.')
+     self.poll_integration();return False
+    GLib.idle_add(complete)
+   except Exception as e:
+    def failed(message=str(e)):
+     self.integration_action=False;self.message.set_text('Workspace integration '+operation+' failed: '+message)
+     if operation=='setup' and message=='GNOME Shell is not ready yet':
+      def retry():
+       self.integration_setup_attempted=False
+       return False
+      GLib.timeout_add_seconds(10,retry)
+     return False
+    GLib.idle_add(failed)
+  threading.Thread(target=job,daemon=True).start()
  def work(self,fn,success=None):
   def job():
    try:
@@ -89,14 +137,22 @@ class Rescue(Gtk.Application):
   threading.Thread(target=job,daemon=True).start();return True
  def connection_error(self,text):
   self.polling=False;self.connected=False
+  self.update_integration()
+  if self.workspace:self.workspace.disconnect()
   if self.tray:self.tray.update(self.snapshot,False)
   self.message.set_text('Controller unavailable. Existing pauses may still need recovery. '+text);self.close_button.set_sensitive(False);self.recovery.set_text(recovery_text(self.snapshot,False)[0]);self.stability.set_fraction(0);self.apply_button.set_sensitive(False);return False
  def render(self,status):
   self.polling=False;self.connected=True;self.snapshot=status
+  if status.get('controller_id') and self.integration_controller!=status['controller_id']:
+   self.integration_controller=status['controller_id'];self.integration_setup_attempted=False;self.integration_restore_attempted=False
+  self.update_integration()
+  self.manage_extension(status)
+  if self.workspace:self.workspace.update(status)
   if self.tray:self.tray.update(status)
   s=status.get('sample') or {};pressure=100*status.get('memory_full_fraction',0)
   self.summary.set_text(f"{format_bytes(s.get('available'))} available of {format_bytes(s.get('total'))}  ·  Memory stalls {pressure:.1f}%  ·  Mode: {status.get('mode','unknown')}  ·  {status.get('paused_count',0)} paused")
   if status.get('capability_errors'):self.message.set_text('Unsupported for intervention: '+'; '.join(status['capability_errors']))
+  elif status.get('upgrading'):self.message.set_text('Upgrade preparation: automatic intervention is disabled. Resolve remaining pauses and retry the upgrade, or cancel with memory-rescue cancel-uninstall.')
   elif status.get('uninstalling'):self.message.set_text('Uninstall preparation: automatic intervention is disabled. Resolve remaining pauses, then retry Uninstall Completely. Cancel with memory-rescue cancel-uninstall.')
   self.settings.receive(status.get('configured_mode',status.get('mode','observe')))
   self.updating_controls=True
@@ -241,6 +297,7 @@ class Rescue(Gtk.Application):
   self.confirm('Quit Memory Rescue?','Automatic intervention for your user will be suspended. Your saved mode and thresholds will be restored when you reopen Memory Rescue or sign in again. Resolve any paused applications before quitting.',perform)
  def finish_quit(self):
   if self.tray:self.tray.close()
+  if self.workspace:self.workspace.close()
   self.quit();return False
  def export_logs(self,*_):
   def choose(text):

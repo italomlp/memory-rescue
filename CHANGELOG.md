@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4 — workspace recovery (unreleased)
+
+- Add GNOME Shell workspace handling for mandatory recovery and retain ordinary window behavior otherwise.
+- Track extension settings by user, restore settings changed by Memory Rescue, and block removal when restoration cannot be verified.
+- Shorten the README and move operational and development details into linked guides.
+- Add isolated GNOME window, settings and package lifecycle tests.
+
 ## 0.1.3 — recovery progress and persistent preferences
 
 - Show required RAM headroom, remaining shortfall, individual blockers and a controller-driven ten-second recovery countdown.

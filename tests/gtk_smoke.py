@@ -25,6 +25,7 @@ class Smoke(Rescue):
   super().activate_ui(*args);GLib.timeout_add(300,self.check)
  def check(self):
   try:
+   assert 'workspace' in self.integration_label.get_text().lower()
    assert children(self.list)==['preview:1','preview:2','preview:3']
    assert self.close_button.get_label()=='Hide window' and not self.close_button.get_sensitive()
    assert self.close_request() is True and self.window.get_visible()

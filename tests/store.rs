@@ -1,5 +1,37 @@
 use memory_rescue::{policy::Mode, store::Store};
 #[test]
+fn extension_record_survives_restart_and_reboot() {
+    use memory_rescue::store::ExtensionRecord;
+    let d = tempfile::tempdir().unwrap();
+    let mut store = Store::open(d.path()).unwrap();
+    let record = ExtensionRecord {
+        uid: 1000,
+        username: "person".into(),
+        home: "/home/person".into(),
+        config_home: "/home/person/.config".into(),
+        profile: "user".into(),
+        enabled: false,
+        disabled: true,
+        changed_enabled: true,
+        changed_disabled: true,
+        owner_pid: 0,
+        owner_start: 0,
+        inflight: false,
+        abort_allowed: false,
+    };
+    store.saved.extension_records.insert(1000, record.clone());
+    store.saved.boot = "previous-boot".into();
+    store.save().unwrap();
+    assert_eq!(
+        Store::open(d.path())
+            .unwrap()
+            .saved
+            .extension_records
+            .get(&1000),
+        Some(&record)
+    );
+}
+#[test]
 fn persists_enabled_mode_but_does_not_discard_corrupt_recovery_state() {
     let d = tempfile::tempdir().unwrap();
     {

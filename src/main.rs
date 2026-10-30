@@ -29,7 +29,7 @@ fn run() -> Result<()> {
         return Ok(());
     }
     if args.first().map(String::as_str) == Some("--help") {
-        println!("memory-rescue-controller [--snapshot|--version|--prepare-removal|--uninstall|--recover ID resume|force-quit]\nThe daemon requires root and uses the system bus. --snapshot is read-only.");
+        println!("memory-rescue-controller [--snapshot|--version|--prepare-removal|--prepare-upgrade|--uninstall|--recover ID resume|force-quit]\nThe daemon requires root and uses the system bus. --snapshot is read-only.");
         return Ok(());
     }
     if unsafe { libc::geteuid() } != 0 {
@@ -39,15 +39,16 @@ fn run() -> Result<()> {
     if args.first().map(String::as_str) == Some("--clear-uninstall") {
         let mut store = Store::open(&state_dir)?;
         store.saved.uninstalling = false;
+        store.saved.upgrading = false;
         store.save()?;
         return Ok(());
     }
 
     if matches!(
         args.first().map(String::as_str),
-        Some("--prepare-removal" | "--uninstall")
+        Some("--prepare-removal" | "--prepare-upgrade" | "--uninstall")
     ) {
-        prepare(&state_dir)?;
+        prepare(&state_dir, args[0] != "--prepare-upgrade")?;
         if args[0] == "--uninstall" {
             let status = std::process::Command::new("/usr/bin/systemd-run")
                 .args([
@@ -113,7 +114,7 @@ fn run() -> Result<()> {
         std::thread::sleep(Duration::from_secs(60));
     }
 }
-fn prepare(dir: &Path) -> Result<()> {
+fn prepare(dir: &Path, removing: bool) -> Result<()> {
     // Always quiesce a live controller before examining disk state.
     let conn = zbus::blocking::Connection::system()?;
     let dbus = zbus::blocking::fdo::DBusProxy::new(&conn)?;
@@ -124,10 +125,30 @@ fn prepare(dir: &Path) -> Result<()> {
             bus::PATH,
             "io.github.memoryrescue.Controller1",
         )?;
-        let _: () = p.call("PrepareUninstall", &())?;
+        let _: () = p.call(
+            if removing {
+                "PrepareUninstall"
+            } else {
+                "PrepareUpgrade"
+            },
+            &(),
+        )?;
     } else if dir.exists() {
-        let store = Store::open(dir)?;
+        let mut store = Store::open(dir)?;
         platform::removal_check(&store.saved.paused.values().cloned().collect::<Vec<_>>())?;
+        if removing {
+            store
+                .saved
+                .extension_records
+                .retain(|_, r| r.inflight || r.changed_enabled || r.changed_disabled);
+            store.save()?;
+        }
+        if store.saved.extension_records.values().any(|r| r.inflight) {
+            bail!("GNOME extension setup is in progress; sign in and retry the package operation")
+        }
+        if removing && !store.saved.extension_records.is_empty() {
+            bail!("GNOME extension settings require restoration for UIDs {:?}; sign in to those accounts and retry removal", store.saved.extension_records.keys().collect::<Vec<_>>())
+        }
     }
     Ok(())
 }

@@ -42,6 +42,13 @@ fn private_bus_authenticates_status_and_rejects_unknown_targets() {
     assert!(proxy
         .call::<_, _, ()>("Action", &("missing:identity", "pause", false))
         .is_err());
+    assert!(proxy
+        .call::<_, _, ()>("BeginExtensionSetup", &(std::process::id(), false, false))
+        .is_err());
+    let after: String = proxy.call("GetStatus", &()).unwrap();
+    assert!(
+        serde_json::from_str::<serde_json::Value>(&after).unwrap()["extension_record"].is_null()
+    );
     if unsafe { libc::getuid() } != 0 {
         assert!(proxy
             .call::<_, _, ()>("RecoverOwned", &("missing", "resume"))

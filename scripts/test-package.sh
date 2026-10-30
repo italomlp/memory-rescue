@@ -10,6 +10,18 @@ mkdir -p "$root/var/lib/dpkg" "$root/var/log"
 dpkg --log="$root/var/log/dpkg.log" --root="$root" --force-script-chrootless --force-not-root --force-depends --install "$deb"
 test -x "$root/usr/bin/memory-rescue-controller"
 test -f "$root/usr/share/dbus-1/system.d/io.github.memoryrescue.Controller.conf"
+test -f "$root/usr/share/gnome-shell/extensions/memory-rescue@io.github.memoryrescue/extension.js"
+test -f "$root/usr/share/doc/memory-rescue/docs/user-guide.md"
+/usr/bin/python3 - "$root/usr/share/doc/memory-rescue" <<'PY'
+import re, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+for target in re.findall(r'\]\(([^)]+)\)', (root / 'README.md').read_text()):
+    if '://' in target or target.startswith('#'):
+        continue
+    if not (root / target.split('#', 1)[0]).is_file():
+        raise SystemExit(f'Missing installed README link: {target}')
+PY
 mkdir -p "$root/var/lib/memory-rescue"
 printf '{}\n' > "$root/var/lib/memory-rescue/state.json"
 printf '{}\n' > "$root/var/lib/memory-rescue/events.jsonl"

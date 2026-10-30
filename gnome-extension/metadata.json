@@ -1,0 +1,6 @@
+{
+  "uuid": "memory-rescue@io.github.memoryrescue",
+  "name": "Memory Rescue workspace recovery",
+  "description": "Show mandatory Memory Rescue recovery on every workspace.",
+  "shell-version": ["46", "50"]
+}

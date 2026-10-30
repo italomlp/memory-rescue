@@ -1,0 +1,48 @@
+import {WorkspacePolicy} from '../../gnome-extension/policy.js';
+function check(value, message) { if (!value) throw new Error(message); }
+function win(pid, id = 'io.github.memoryrescue.UI', sticky = false, normal = true, transient = false) {
+    return {pid, applicationId: id, normal, transient, sticky, minimized: false,
+        isSticky() { return this.sticky; }, stick() { this.sticky = true; },
+        unstick() { this.sticky = false; }, isMinimized() { return this.minimized; },
+        unminimize() { this.minimized = false; }};
+}
+const p = new WorkspacePolicy();
+const main = win(42), sticky = win(42, 'io.github.memoryrescue.UI', true);
+p.setOwner(42);
+check(p.track(main), 'main accepted');
+check(p.track(sticky), 'pre-sticky accepted');
+check(!p.track(win(43)), 'other process rejected');
+check(!p.track(win(42, 'other')), 'other identity rejected');
+check(!p.track(win(42, undefined, false, false)), 'non-normal rejected');
+check(!p.track(win(42, undefined, false, true, true)), 'transient rejected');
+p.update('mandatory');
+check(main.sticky && sticky.sticky, 'mandatory sticks both');
+main.minimized = true; p.apply(main); check(!main.minimized, 'mandatory unminimizes');
+p.update('unknown'); check(main.sticky, 'disconnect preserves state');
+p.update('normal'); check(!main.sticky && sticky.sticky, 'normal restores only owned stick');
+p.update('mandatory'); p.setOwner(null); p.update('normal');
+check(main.sticky, 'vanished owner cannot be modified');
+p.setOwner(42); p.close(); check(!main.sticky && sticky.sticky, 'disable restores own stick');
+print('workspace policy passed');
+// GTK property notifications can be delivered synchronously while mutating.
+const q = new WorkspacePolicy();
+q.setOwner(42);
+const reentrant = win(42);
+reentrant.stick = function () { this.sticky = true; q.apply(this); };
+reentrant.unstick = function () { this.sticky = false; q.apply(this); };
+q.track(reentrant); q.update('mandatory'); q.update('normal');
+check(!reentrant.sticky, 'synchronous notifications do not re-stick');
+q.update('mandatory'); q.close();
+check(!reentrant.sticky, 'disable restores state without re-sticking');
+
+// A trusted owner store survives replacement of the policy object. It records
+// only changes actually applied by the extension, never pre-existing sticks.
+const owned = new Set();
+const store = {has: w => owned.has(w), remember: w => owned.add(w), forget: w => owned.delete(w)};
+const restartedWindow = win(42);
+restartedWindow.key = '/io/github/memoryrescue/window/1';
+const beforeRestart = new WorkspacePolicy(store);
+beforeRestart.setOwner(42); beforeRestart.track(restartedWindow); beforeRestart.update('mandatory');
+const afterRestart = new WorkspacePolicy(store);
+afterRestart.setOwner(42); afterRestart.track(restartedWindow); afterRestart.update('normal');
+check(!restartedWindow.sticky && !owned.has(restartedWindow), 'restart restores extension-owned stick');

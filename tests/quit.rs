@@ -240,3 +240,229 @@ fn failed_activation_save_does_not_remove_suspension() {
     assert_eq!(sh.status(1000)["configured_mode"], "emergency");
     assert_eq!(sh.status(1000)["mode"], "observe");
 }
+
+#[test]
+fn removal_refuses_unrestored_extension_records() {
+    use memory_rescue::store::{ExtensionRecord, Store};
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    sh.state.lock().unwrap().saved.boot = memory_rescue::platform::boot_id();
+    sh.state.lock().unwrap().saved.extension_records.insert(
+        1000,
+        ExtensionRecord {
+            uid: 1000,
+            username: "person".into(),
+            home: "/home/person".into(),
+            config_home: "/home/person/.config".into(),
+            profile: "user".into(),
+            enabled: false,
+            disabled: true,
+            changed_enabled: true,
+            changed_disabled: true,
+            owner_pid: 0,
+            owner_start: 0,
+            inflight: false,
+            abort_allowed: false,
+        },
+    );
+    let error = sh.prepare_removal().unwrap_err().to_string();
+    assert!(error.contains("1000"), "{error}");
+    let stored = Store::open(dir.path()).unwrap();
+    assert!(stored.saved.uninstalling);
+    assert!(stored.saved.extension_records.contains_key(&1000));
+}
+
+#[test]
+fn extension_intent_serializes_removal_and_preserves_original_membership() {
+    use memory_rescue::store::{ExtensionRecord, Store};
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    let process = memory_rescue::platform::process_identity(std::process::id()).unwrap();
+    sh.state.lock().unwrap().saved.boot = memory_rescue::platform::boot_id();
+    let record = ExtensionRecord {
+        uid: 1000,
+        username: "person".into(),
+        home: "/home/person".into(),
+        config_home: "/home/person/.config".into(),
+        profile: "user".into(),
+        enabled: false,
+        disabled: true,
+        changed_enabled: true,
+        changed_disabled: true,
+        owner_pid: process.pid,
+        owner_start: process.start,
+        inflight: true,
+        abort_allowed: true,
+    };
+    sh.begin_extension(record.clone()).unwrap();
+    assert!(sh.begin_extension(record.clone()).is_err());
+    assert!(sh.prepare_removal().is_err());
+    assert!(sh.resolve_extension(1000, false, true).is_err());
+    assert!(sh
+        .finish_extension(1000, process.pid + 1, process.start)
+        .is_err());
+    sh.finish_extension(1000, process.pid, process.start)
+        .unwrap();
+    assert!(sh.resolve_extension(1000, true, false).is_err());
+    sh.resolve_extension(1000, false, true).unwrap();
+    assert!(Store::open(dir.path())
+        .unwrap()
+        .saved
+        .extension_records
+        .is_empty());
+}
+
+#[test]
+fn extension_crash_recovery_reclaims_only_dead_owner() {
+    use memory_rescue::store::ExtensionRecord;
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    let process = memory_rescue::platform::process_identity(std::process::id()).unwrap();
+    sh.state.lock().unwrap().saved.boot = memory_rescue::platform::boot_id();
+    let record = ExtensionRecord {
+        uid: 1000,
+        username: "person".into(),
+        home: "/home/person".into(),
+        config_home: "/home/person/.config".into(),
+        profile: "user".into(),
+        enabled: false,
+        disabled: true,
+        changed_enabled: true,
+        changed_disabled: true,
+        owner_pid: process.pid,
+        owner_start: process.start,
+        inflight: true,
+        abort_allowed: true,
+    };
+    sh.begin_extension(record).unwrap();
+    assert!(sh.prepare_removal().is_err());
+    assert!(sh
+        .recover_extension(1000, process.pid + 1, process.start)
+        .is_err());
+    sh.state
+        .lock()
+        .unwrap()
+        .saved
+        .extension_records
+        .get_mut(&1000)
+        .unwrap()
+        .owner_start = 0;
+    sh.recover_extension(1000, process.pid, process.start)
+        .unwrap();
+    sh.finish_extension(1000, process.pid, process.start)
+        .unwrap();
+    sh.resolve_extension(1000, false, true).unwrap();
+}
+
+#[test]
+fn upgrade_retains_extension_record_and_waits_for_inflight_operation() {
+    use memory_rescue::store::ExtensionRecord;
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    sh.state.lock().unwrap().saved.boot = memory_rescue::platform::boot_id();
+    sh.state.lock().unwrap().saved.extension_records.insert(
+        1000,
+        ExtensionRecord {
+            uid: 1000,
+            username: "person".into(),
+            home: "/home/person".into(),
+            config_home: "/home/person/.config".into(),
+            profile: "user".into(),
+            enabled: false,
+            disabled: true,
+            changed_enabled: true,
+            changed_disabled: true,
+            owner_pid: 0,
+            owner_start: 0,
+            inflight: true,
+            abort_allowed: true,
+        },
+    );
+    assert!(sh.prepare_upgrade().is_err());
+    sh.state
+        .lock()
+        .unwrap()
+        .saved
+        .extension_records
+        .get_mut(&1000)
+        .unwrap()
+        .inflight = false;
+    assert!(sh.prepare_upgrade().is_ok());
+    assert!(sh
+        .state
+        .lock()
+        .unwrap()
+        .saved
+        .extension_records
+        .contains_key(&1000));
+}
+
+#[test]
+fn removal_ignores_records_with_no_changed_memberships() {
+    use memory_rescue::store::ExtensionRecord;
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    sh.state.lock().unwrap().saved.boot = memory_rescue::platform::boot_id();
+    sh.state.lock().unwrap().saved.extension_records.insert(
+        1000,
+        ExtensionRecord {
+            uid: 1000,
+            username: "person".into(),
+            home: "/home/person".into(),
+            config_home: "/home/person/.config".into(),
+            profile: "user".into(),
+            enabled: true,
+            disabled: false,
+            changed_enabled: false,
+            changed_disabled: false,
+            owner_pid: 0,
+            owner_start: 0,
+            inflight: false,
+            abort_allowed: false,
+        },
+    );
+    assert!(sh.prepare_removal().is_ok());
+    assert!(sh.state.lock().unwrap().saved.extension_records.is_empty());
+}
+
+#[test]
+fn only_a_new_unmodified_extension_intent_can_be_aborted() {
+    use memory_rescue::store::ExtensionRecord;
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    sh.state.lock().unwrap().saved.boot = memory_rescue::platform::boot_id();
+    let process = memory_rescue::platform::process_identity(std::process::id()).unwrap();
+    let record = ExtensionRecord {
+        uid: 1000,
+        username: "person".into(),
+        home: "/home/person".into(),
+        config_home: "/home/person/.config".into(),
+        profile: "user".into(),
+        enabled: false,
+        disabled: false,
+        changed_enabled: true,
+        changed_disabled: false,
+        owner_pid: process.pid,
+        owner_start: process.start,
+        inflight: true,
+        abort_allowed: true,
+    };
+    sh.begin_extension(record.clone()).unwrap();
+    sh.abort_extension(1000, process.pid, process.start)
+        .unwrap();
+    assert!(sh.state.lock().unwrap().saved.extension_records.is_empty());
+    sh.begin_extension(record.clone()).unwrap();
+    sh.finish_extension(1000, process.pid, process.start)
+        .unwrap();
+    sh.begin_extension(record).unwrap();
+    assert!(sh
+        .abort_extension(1000, process.pid, process.start)
+        .is_err());
+    assert!(sh
+        .state
+        .lock()
+        .unwrap()
+        .saved
+        .extension_records
+        .contains_key(&1000));
+}

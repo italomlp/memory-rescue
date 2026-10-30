@@ -19,6 +19,30 @@ pub struct UserConfig {
     pub kills: u8,
     pub attempted: BTreeSet<String>,
 }
+/// Original Shell membership for one authenticated user/profile. Retained
+/// through reboot and upgrade until that user has restored and verified it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExtensionRecord {
+    pub uid: u32,
+    pub username: String,
+    pub home: String,
+    pub config_home: String,
+    pub profile: String,
+    pub enabled: bool,
+    pub disabled: bool,
+    #[serde(default)]
+    pub changed_enabled: bool,
+    #[serde(default)]
+    pub changed_disabled: bool,
+    #[serde(default)]
+    pub owner_pid: u32,
+    #[serde(default)]
+    pub owner_start: u64,
+    #[serde(default)]
+    pub inflight: bool,
+    #[serde(default)]
+    pub abort_allowed: bool,
+}
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Saved {
@@ -27,7 +51,9 @@ pub struct Saved {
     pub suspended: BTreeSet<u32>,
     pub paused: BTreeMap<String, Application>,
     pub uninstalling: bool,
+    pub upgrading: bool,
     pub host_budget: HostBudget,
+    pub extension_records: BTreeMap<u32, ExtensionRecord>,
 }
 pub struct Store {
     pub dir: PathBuf,
@@ -58,6 +84,7 @@ impl Store {
             saved.suspended.clear();
             saved.host_budget = HostBudget::default();
             saved.uninstalling = false;
+            saved.upgrading = false;
             for cfg in saved.users.values_mut() {
                 cfg.kills = 0;
                 cfg.attempted.clear();

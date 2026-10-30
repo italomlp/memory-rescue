@@ -28,6 +28,23 @@ fn caller(header: &Header<'_>) -> fdo::Result<u32> {
     dbus.get_connection_unix_user(sender.clone().into())
         .map_err(denied)
 }
+fn caller_process(header: &Header<'_>) -> fdo::Result<(u32, crate::platform::PidRef)> {
+    let uid = caller(header)?;
+    if !platform::active_graphical(uid) {
+        return Err(denied("An active local graphical session is required"));
+    }
+    let sender = header
+        .sender()
+        .ok_or_else(|| denied("Missing authenticated sender"))?;
+    let conn = CONNECTION
+        .get()
+        .ok_or_else(|| denied("Controller is starting"))?;
+    let dbus = zbus::blocking::fdo::DBusProxy::new(conn).map_err(denied)?;
+    let pid = dbus
+        .get_connection_unix_process_id(sender.clone().into())
+        .map_err(denied)?;
+    Ok((uid, platform::process_identity(pid).map_err(denied)?))
+}
 fn authorize(header: &Header<'_>) -> fdo::Result<u32> {
     let uid = caller(header)?;
     if uid == 0 {
@@ -69,6 +86,87 @@ fn authorize(header: &Header<'_>) -> fdo::Result<u32> {
 }
 #[zbus::interface(name = "io.github.memoryrescue.Controller1")]
 impl Api {
+    fn begin_extension_setup(
+        &self,
+        shell_pid: u32,
+        enabled: bool,
+        disabled: bool,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        let (uid, process) = caller_process(&header)?;
+        let (username, home) =
+            crate::integration::verify_processes(uid, process.pid, shell_pid).map_err(denied)?;
+        let record = crate::store::ExtensionRecord {
+            uid,
+            username,
+            config_home: format!("{home}/.config"),
+            home,
+            profile: "user".into(),
+            enabled,
+            disabled,
+            changed_enabled: !enabled,
+            changed_disabled: disabled,
+            owner_pid: process.pid,
+            owner_start: process.start,
+            inflight: true,
+            abort_allowed: true,
+        };
+        self.shared.begin_extension(record).map_err(denied)
+    }
+    fn finish_extension_setup(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        let (uid, process) = caller_process(&header)?;
+        self.shared
+            .finish_extension(uid, process.pid, process.start)
+            .map_err(denied)
+    }
+    fn abort_extension_setup(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        let (uid, process) = caller_process(&header)?;
+        self.shared
+            .abort_extension(uid, process.pid, process.start)
+            .map_err(denied)
+    }
+    fn recover_extension_setup(
+        &self,
+        shell_pid: u32,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        let (uid, process) = caller_process(&header)?;
+        let (name, home) =
+            crate::integration::verify_processes(uid, process.pid, shell_pid).map_err(denied)?;
+        let saved = self
+            .shared
+            .state
+            .lock()
+            .unwrap()
+            .saved
+            .extension_records
+            .get(&uid)
+            .cloned()
+            .ok_or_else(|| denied("No extension setup record"))?;
+        if saved.username != name
+            || saved.home != home
+            || saved.profile != "user"
+            || saved.config_home != format!("{home}/.config")
+        {
+            return Err(denied(
+                "Recorded extension profile does not match this session",
+            ));
+        }
+        self.shared
+            .recover_extension(uid, process.pid, process.start)
+            .map_err(denied)
+    }
+    fn resolve_extension_setup(
+        &self,
+        enabled: bool,
+        disabled: bool,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        let (uid, _) = caller_process(&header)?;
+        self.shared
+            .resolve_extension(uid, enabled, disabled)
+            .map_err(denied)
+    }
     fn get_status(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<String> {
         let uid = caller(&header)?;
         Ok(self.shared.status(uid).to_string())
@@ -147,9 +245,17 @@ impl Api {
         authorize(&header)?;
         self.shared.prepare_removal().map_err(denied)
     }
+    fn prepare_upgrade(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        authorize(&header)?;
+        self.shared.prepare_upgrade().map_err(denied)
+    }
     fn cancel_uninstall(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
         authorize(&header)?;
-        self.shared.state.lock().unwrap().saved.uninstalling = false;
+        {
+            let mut state = self.shared.state.lock().unwrap();
+            state.saved.uninstalling = false;
+            state.saved.upgrading = false;
+        }
         self.shared.persist().map_err(denied)
     }
     fn recover_owned(

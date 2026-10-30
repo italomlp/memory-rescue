@@ -119,6 +119,148 @@ impl State {
     }
 }
 impl Shared {
+    /// Persist intent before a session can mutate its extension setting.
+    pub fn begin_extension(&self, mut record: crate::store::ExtensionRecord) -> Result<()> {
+        let _io = self.io.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
+        if state.saved.uninstalling {
+            bail!("Extension setup is disabled during removal");
+        }
+        let mut saved = state.saved.clone();
+        if let Some(old) = saved.extension_records.get(&record.uid) {
+            record.abort_allowed = false;
+            if old.username != record.username
+                || old.home != record.home
+                || old.config_home != record.config_home
+                || old.profile != record.profile
+            {
+                bail!("A different settings profile is already recorded for this user");
+            }
+            if old.inflight
+                && platform::process_identity(old.owner_pid)
+                    .is_ok_and(|p| p.start == old.owner_start)
+            {
+                bail!("Another session is changing extension settings");
+            }
+            record.enabled = old.enabled;
+            record.disabled = old.disabled;
+            record.changed_enabled = old.changed_enabled;
+            record.changed_disabled = old.changed_disabled;
+        }
+        record.inflight = true;
+        saved.extension_records.insert(record.uid, record);
+        Store {
+            dir: self.dir.clone(),
+            saved: saved.clone(),
+        }
+        .save()?;
+        state.saved = saved;
+        Ok(())
+    }
+    pub fn finish_extension(&self, uid: u32, pid: u32, start: u64) -> Result<()> {
+        let _io = self.io.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
+        let mut saved = state.saved.clone();
+        let record = saved
+            .extension_records
+            .get_mut(&uid)
+            .ok_or_else(|| anyhow::anyhow!("No extension setup record"))?;
+        if record.owner_pid != pid || record.owner_start != start || !record.inflight {
+            bail!("Extension setup belongs to another process");
+        }
+        record.inflight = false;
+        record.abort_allowed = false;
+        Store {
+            dir: self.dir.clone(),
+            saved: saved.clone(),
+        }
+        .save()?;
+        state.saved = saved;
+        Ok(())
+    }
+    /// Abort a new intent only before the caller has made a settings change.
+    pub fn abort_extension(&self, uid: u32, pid: u32, start: u64) -> Result<()> {
+        let _io = self.io.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
+        let mut saved = state.saved.clone();
+        let record = saved
+            .extension_records
+            .get(&uid)
+            .ok_or_else(|| anyhow::anyhow!("No extension setup record"))?;
+        if record.owner_pid != pid
+            || record.owner_start != start
+            || !record.inflight
+            || !record.abort_allowed
+        {
+            bail!("Extension setup cannot be aborted");
+        }
+        saved.extension_records.remove(&uid);
+        Store {
+            dir: self.dir.clone(),
+            saved: saved.clone(),
+        }
+        .save()?;
+        state.saved = saved;
+        Ok(())
+    }
+    pub fn recover_extension(&self, uid: u32, pid: u32, start: u64) -> Result<()> {
+        let _io = self.io.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
+        if !state.saved.uninstalling || state.saved.upgrading {
+            bail!("Extension recovery requires removal mode");
+        }
+        let mut saved = state.saved.clone();
+        let record = saved
+            .extension_records
+            .get_mut(&uid)
+            .ok_or_else(|| anyhow::anyhow!("No extension setup record"))?;
+        if record.inflight
+            && (record.owner_pid != pid || record.owner_start != start)
+            && platform::process_identity(record.owner_pid)
+                .is_ok_and(|p| p.start == record.owner_start)
+        {
+            bail!("Another session is changing extension settings");
+        }
+        record.owner_pid = pid;
+        record.owner_start = start;
+        record.inflight = true;
+        record.abort_allowed = false;
+        Store {
+            dir: self.dir.clone(),
+            saved: saved.clone(),
+        }
+        .save()?;
+        state.saved = saved;
+        Ok(())
+    }
+    pub fn resolve_extension(&self, uid: u32, enabled: bool, disabled: bool) -> Result<()> {
+        let _io = self.io.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
+        if !state.saved.uninstalling || state.saved.upgrading {
+            bail!("Extension restoration requires removal mode");
+        }
+        let mut saved = state.saved.clone();
+        let record = saved
+            .extension_records
+            .get(&uid)
+            .ok_or_else(|| anyhow::anyhow!("No extension setup record"))?;
+        if record.inflight {
+            bail!("Extension setup is still in progress; restart Memory Rescue and retry");
+        }
+        if (record.changed_enabled && record.enabled != enabled)
+            || (record.changed_disabled && record.disabled != disabled)
+        {
+            bail!("Extension settings do not match their original values");
+        }
+        saved.extension_records.remove(&uid);
+        Store {
+            dir: self.dir.clone(),
+            saved: saved.clone(),
+        }
+        .save()?;
+        state.saved = saved;
+        Ok(())
+    }
     pub fn persist(&self) -> Result<()> {
         let _io = self.io.lock().unwrap();
         let saved = self.state.lock().unwrap().saved.clone();
@@ -179,7 +321,7 @@ impl Shared {
                 apps.push(a)
             }
         }
-        json!({"version":env!("CARGO_PKG_VERSION"),"mode":effective,"effective_mode":effective,"configured_mode":cfg.mode,"suspended":s.saved.suspended.contains(&uid),"controller_id":format!("{}:{}",std::process::id(),platform::process_identity(std::process::id()).map(|p|p.start).unwrap_or(0)),"thresholds":cfg.thresholds,"sample":s.sample,"severity":p.map(|p|p.current).unwrap_or_default(),"memory_full_fraction":p.map(|p|p.full_fraction).unwrap_or(0.),"growth_bps":p.map(|p|p.growth_bps).unwrap_or(0.),"runway_seconds":p.and_then(|p|p.runway),"applications":apps,"paused_count":paused,"can_close":can_close,"recovery":recovery,"dialog_required":s.incidents.contains(&uid)||paused>0,"uninstalling":s.saved.uninstalling,"active_session":s.active.contains(&uid),"capability_errors":s.errors,"pending":pending,"quit_at":s.quit_at,"kills_this_incident":s.saved.host_budget.kills,"events":s.events.iter().filter(|e|e["uid"]==uid).collect::<Vec<_>>()})
+        json!({"version":env!("CARGO_PKG_VERSION"),"mode":effective,"effective_mode":effective,"configured_mode":cfg.mode,"suspended":s.saved.suspended.contains(&uid),"controller_id":format!("{}:{}",std::process::id(),platform::process_identity(std::process::id()).map(|p|p.start).unwrap_or(0)),"thresholds":cfg.thresholds,"sample":s.sample,"severity":p.map(|p|p.current).unwrap_or_default(),"memory_full_fraction":p.map(|p|p.full_fraction).unwrap_or(0.),"growth_bps":p.map(|p|p.growth_bps).unwrap_or(0.),"runway_seconds":p.and_then(|p|p.runway),"applications":apps,"paused_count":paused,"can_close":can_close,"recovery":recovery,"dialog_required":s.incidents.contains(&uid)||paused>0,"uninstalling":s.saved.uninstalling,"upgrading":s.saved.upgrading,"extension_record":s.saved.extension_records.get(&uid),"active_session":s.active.contains(&uid),"capability_errors":s.errors,"pending":pending,"quit_at":s.quit_at,"kills_this_incident":s.saved.host_budget.kills,"events":s.events.iter().filter(|e|e["uid"]==uid).collect::<Vec<_>>()})
     }
     pub fn configure(&self, uid: u32, mode: Mode, thresholds: Option<Thresholds>) -> Result<()> {
         if let Some(t) = &thresholds {
@@ -330,16 +472,36 @@ impl Shared {
         Ok(())
     }
     pub fn prepare_removal(&self) -> Result<()> {
+        self.prepare_package_change(true)
+    }
+    pub fn prepare_upgrade(&self) -> Result<()> {
+        self.prepare_package_change(false)
+    }
+    fn prepare_package_change(&self, removing: bool) -> Result<()> {
         let mut s = self.state.lock().unwrap();
         s.saved.uninstalling = true;
+        s.saved.upgrading = !removing;
+        if removing {
+            s.saved
+                .extension_records
+                .retain(|_, r| r.inflight || r.changed_enabled || r.changed_disabled);
+        }
         let paused: Vec<_> = s.saved.paused.values().cloned().collect();
         let busy = !s.busy.is_empty();
+        let pending_extensions: Vec<u32> = s.saved.extension_records.keys().copied().collect();
+        let inflight = s.saved.extension_records.values().any(|r| r.inflight);
         drop(s);
         self.persist()?;
         if busy {
             bail!("Actions are still in progress; retry after recovery completes")
         };
         platform::removal_check(&paused)?;
+        if inflight {
+            bail!("GNOME extension setup is in progress; retry the package operation");
+        }
+        if removing && !pending_extensions.is_empty() {
+            bail!("GNOME extension settings require restoration for UIDs {:?}; sign in to those accounts and retry removal", pending_extensions)
+        }
         Ok(())
     }
 }
