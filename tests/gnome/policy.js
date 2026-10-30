@@ -46,3 +46,12 @@ beforeRestart.setOwner(42); beforeRestart.track(restartedWindow); beforeRestart.
 const afterRestart = new WorkspacePolicy(store);
 afterRestart.setOwner(42); afterRestart.track(restartedWindow); afterRestart.update('normal');
 check(!restartedWindow.sticky && !owned.has(restartedWindow), 'restart restores extension-owned stick');
+const delayed = win(42);
+delayed.key = '/test/delayed';
+const delayedPolicy = new WorkspacePolicy(store);
+delayedPolicy.setOwner(42); delayedPolicy.track(delayed); delayedPolicy.update('mandatory');
+delayed.unstick = function () { this.requested = true; };
+delayedPolicy.update('normal');
+check(delayed.requested && owned.has(delayed), 'ownership retained while Mutter is still releasing');
+delayed.sticky = false; delayedPolicy.apply(delayed);
+check(!owned.has(delayed), 'ownership cleared after release is observed');

@@ -466,3 +466,46 @@ fn only_a_new_unmodified_extension_intent_can_be_aborted() {
         .extension_records
         .contains_key(&1000));
 }
+
+#[test]
+fn extension_records_are_user_scoped_and_failed_saves_do_not_apply() {
+    use memory_rescue::store::ExtensionRecord;
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    sh.state.lock().unwrap().saved.boot = memory_rescue::platform::boot_id();
+    let process = memory_rescue::platform::process_identity(std::process::id()).unwrap();
+    let record = ExtensionRecord {
+        uid: 1000,
+        username: "person".into(),
+        home: "/home/person".into(),
+        config_home: "/home/person/.config".into(),
+        profile: "user".into(),
+        enabled: false,
+        disabled: false,
+        changed_enabled: true,
+        changed_disabled: false,
+        owner_pid: process.pid,
+        owner_start: process.start,
+        inflight: true,
+        abort_allowed: true,
+    };
+    let external = dir.path().join("external");
+    std::fs::write(&external, "keep").unwrap();
+    std::os::unix::fs::symlink(&external, dir.path().join("state.new")).unwrap();
+    assert!(sh.begin_extension(record.clone()).is_err());
+    assert!(sh.state.lock().unwrap().saved.extension_records.is_empty());
+    assert_eq!(std::fs::read_to_string(&external).unwrap(), "keep");
+    std::fs::remove_file(dir.path().join("state.new")).unwrap();
+    sh.begin_extension(record).unwrap();
+    sh.finish_extension(1000, process.pid, process.start)
+        .unwrap();
+    assert!(sh.prepare_removal().is_err());
+    assert!(sh.resolve_extension(1001, false, false).is_err());
+    assert!(sh
+        .state
+        .lock()
+        .unwrap()
+        .saved
+        .extension_records
+        .contains_key(&1000));
+}

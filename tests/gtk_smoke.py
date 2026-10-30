@@ -26,6 +26,11 @@ class Smoke(Rescue):
  def check(self):
   try:
    assert 'workspace' in self.integration_label.get_text().lower()
+   self.integration_error='test failure';self.update_integration();assert 'test failure' in self.integration_label.get_text();self.integration_error='';self.update_integration()
+   recovered=copy.deepcopy(self.fixture);recovered['can_close']=True;recovered['recovery']=summary();self.render(recovered)
+   assert not self.required
+   self.window.set_visible(False);self.render(copy.deepcopy(self.fixture))
+   assert self.required and self.window.get_visible(), 'renewed mandatory recovery did not reopen the window'
    assert children(self.list)==['preview:1','preview:2','preview:3']
    assert self.close_button.get_label()=='Hide window' and not self.close_button.get_sensitive()
    assert self.close_request() is True and self.window.get_visible()

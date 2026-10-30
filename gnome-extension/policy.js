@@ -21,7 +21,7 @@ export class WorkspacePolicy {
     track(window) {
         if (!this.eligible(window) || this.windows.has(window))
             return false;
-        this.windows.set(window, {applied: !!this.ownership?.has(window)});
+        this.windows.set(window, {applied: !!this.ownership?.has(window), releasing: false});
         this.apply(window);
         return true;
     }
@@ -44,17 +44,28 @@ export class WorkspacePolicy {
         if (!entry || !this.eligible(window))
             return;
         if (this.state === 'mandatory') {
+            entry.releasing = false;
             if (!window.isSticky()) {
                 entry.applied = true;
+                // Record intent before touching the window so a surviving UI
+                // can reconcile it if the Shell disappears immediately after.
+                this.ownership?.remember(window);
                 window.stick();
-                if (window.isSticky()) this.ownership?.remember(window);
             }
             if (window.isMinimized())
                 window.unminimize();
         } else if (this.state === 'normal' && entry.applied) {
-            entry.applied = false;
-            window.unstick();
-            if (!window.isSticky()) this.ownership?.forget(window);
+            if (window.isSticky() && !entry.releasing) {
+                entry.releasing = true;
+                window.unstick();
+            }
+            // Mutter may apply the change asynchronously. Retain ownership
+            // until a subsequent property notification confirms it was undone.
+            if (!window.isSticky()) {
+                entry.applied = false;
+                entry.releasing = false;
+                this.ownership?.forget(window);
+            }
         }
         // Unknown never changes workspace state: controller may have disconnected.
     }

@@ -11,7 +11,7 @@ class Rescue(Gtk.Application):
  def __init__(self):
   super().__init__(application_id='io.github.memoryrescue.UI',flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
   self.connect('activate',self.activate_ui);self.connect('command-line',self.command_line)
-  self.window=None;self.snapshot={};self.polling=False;self.rows={};self.previous_mode=None;self.required=False;self.tray=None;self.connected=False;self.quitting=False;self.settings=SettingsDraft();self.updating_controls=False;self.applying=False;self.session_id=None;self.main_limit=100;self.other_limit=100;self.status_generation=0;self.lifecycle=threading.Lock();self.workspace=None;self.integration=(True,None,None);self.integration_polling=False;self.integration_action=False;self.integration_setup_attempted=False;self.integration_restore_attempted=False;self.integration_controller=None
+  self.window=None;self.snapshot={};self.polling=False;self.rows={};self.previous_mode=None;self.required=False;self.tray=None;self.connected=False;self.quitting=False;self.settings=SettingsDraft();self.updating_controls=False;self.applying=False;self.session_id=None;self.main_limit=100;self.other_limit=100;self.status_generation=0;self.lifecycle=threading.Lock();self.workspace=None;self.integration=(True,None,None);self.integration_polling=False;self.integration_action=False;self.integration_setup_attempted=False;self.integration_restore_attempted=False;self.integration_controller=None;self.integration_error=''
  def command_line(self,app,cmd):
   arguments=cmd.get_arguments()
   if any(a not in ('--background','--show') for a in arguments[1:]):
@@ -61,7 +61,9 @@ class Rescue(Gtk.Application):
   self.poll();GLib.timeout_add(1000,self.poll);self.poll_integration();GLib.timeout_add_seconds(10,self.poll_integration)
  def update_integration(self):
   from workspace import integration_message
-  self.integration_label.set_text(integration_message(*self.integration,self.connected))
+  text=integration_message(*self.integration,self.connected)
+  if self.integration_error:text+=' '+self.integration_error
+  self.integration_label.set_text(text)
  def poll_integration(self):
   if self.integration_polling:return True
   self.integration_polling=True
@@ -87,13 +89,13 @@ class Rescue(Gtk.Application):
     from extension_control import setup,restore
     result=restore(client,record) if operation=='restore' else setup(client,record)
     def complete():
-     self.integration_action=False
+     self.integration_action=False;self.integration_error='';self.update_integration()
      if operation=='restore':self.message.set_text(result+' Retry Uninstall Completely.')
      self.poll_integration();return False
     GLib.idle_add(complete)
    except Exception as e:
     def failed(message=str(e)):
-     self.integration_action=False;self.message.set_text('Workspace integration '+operation+' failed: '+message)
+     self.integration_action=False;self.integration_error='Workspace integration '+operation+' failed: '+message;self.update_integration()
      if operation=='setup' and message=='GNOME Shell is not ready yet':
       def retry():
        self.integration_setup_attempted=False
@@ -164,8 +166,9 @@ class Rescue(Gtk.Application):
   events=status.get('events',[]);last=events[-1] if events else None
   estimate='Resume estimates cannot predict future allocations. Applications are resumed one at a time.'
   self.detail.set_text((f"Latest: {last['action']} — {last.get('detail','')}\n" if last else '')+estimate)
-  if status.get('dialog_required') and not self.required:self.window.present()
-  self.required=bool(status.get('dialog_required'))
+  mandatory=bool(status.get('dialog_required') and status.get('can_close') is not True)
+  if mandatory and not self.required:self.window.present()
+  self.required=mandatory
   return False
  def sort_rows(self,a,b):
   ka=(-a.memory,a.ident);kb=(-b.memory,b.ident)
