@@ -133,6 +133,8 @@ impl Shared {
                 || old.home != record.home
                 || old.config_home != record.config_home
                 || old.profile != record.profile
+                || old.db_dir_dev != record.db_dir_dev
+                || old.db_dir_ino != record.db_dir_ino
             {
                 bail!("A different settings profile is already recorded for this user");
             }

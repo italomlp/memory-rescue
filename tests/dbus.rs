@@ -43,7 +43,16 @@ fn private_bus_authenticates_status_and_rejects_unknown_targets() {
         .call::<_, _, ()>("Action", &("missing:identity", "pause", false))
         .is_err());
     assert!(proxy
-        .call::<_, _, ()>("BeginExtensionSetup", &(std::process::id(), false, false))
+        .call::<_, _, ()>(
+            "BeginExtensionSetup",
+            &(
+                std::process::id(),
+                std::process::id(),
+                (1u64, 2u64),
+                false,
+                false
+            )
+        )
         .is_err());
     let after: String = proxy.call("GetStatus", &()).unwrap();
     assert!(

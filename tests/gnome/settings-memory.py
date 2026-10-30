@@ -17,7 +17,7 @@ class FakeController:
     def call(self, method, signature=None, args=()):
         if method == 'BeginExtensionSetup':
             assert not record
-            _, enabled, disabled = args
+            _, _, _, enabled, disabled = args
             record.update(enabled=enabled, disabled=disabled, changed_enabled=not enabled, changed_disabled=disabled, inflight=True)
         elif method == 'RecoverExtensionSetup':
             assert record and not record['inflight']
@@ -30,7 +30,13 @@ class FakeController:
             record.clear()
         else: raise AssertionError(method)
 client = FakeController()
-with patch.object(control, 'installed', return_value=True), patch.object(control, 'shell_pid', return_value=1), patch.object(control, 'read_integration_status', return_value=(True, '50', 99)):
+def memory_write(owner, changes):
+    value = Gio.Settings.new('org.gnome.shell')
+    value.delay()
+    for key, items in changes.items(): value.set_strv(key, items)
+    value.apply()
+    Gio.Settings.sync()
+with patch.object(control, 'installed', return_value=True), patch.object(control, 'shell_pid', return_value=1), patch.object(control, 'dconf_service', return_value=(':test', 2)), patch.object(control, 'database_identity', return_value=(1, 2)), patch.object(control, 'dconf_owner_matches', return_value=True), patch.object(control, 'pinned_write', side_effect=memory_write), patch.object(control, 'read_integration_status', return_value=(True, '50', 99)):
     control.setup(client)
     assert control.UUID in settings.get_strv('enabled-extensions')
     settings.set_strv('enabled-extensions', ['other@org', control.UUID, 'new@org'])

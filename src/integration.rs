@@ -3,6 +3,54 @@
 use anyhow::{bail, Result};
 use std::{collections::BTreeMap, path::Path};
 
+/// The default profile may still be redefined by an administrator. Only the
+/// usual user database followed by optional system databases is supported.
+pub fn default_profile_definition(contents: Option<&str>) -> Result<()> {
+    let Some(contents) = contents else {
+        return Ok(());
+    };
+    if contents.len() > 16 * 1024 {
+        bail!("dconf profile is too large");
+    }
+    let mut entries = contents
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    if entries.next() != Some("user-db:user") {
+        bail!("Custom dconf database requires manual setup");
+    }
+    for entry in entries {
+        if !entry.strip_prefix("system-db:").is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+        }) {
+            bail!("Unsupported dconf profile entry");
+        }
+    }
+    Ok(())
+}
+
+fn verify_system_profile() -> Result<()> {
+    use std::{fs, os::unix::fs::MetadataExt};
+    let path = Path::new("/etc/dconf/profile/user");
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => default_profile_definition(None),
+        Err(e) => Err(e.into()),
+        Ok(metadata) => {
+            if !metadata.is_file()
+                || metadata.uid() != 0
+                || metadata.mode() & 0o022 != 0
+                || metadata.len() > 16 * 1024
+            {
+                bail!("Untrusted dconf profile definition");
+            }
+            default_profile_definition(Some(&fs::read_to_string(path)?))
+        }
+    }
+}
+
 /// Extract only the settings-related environment values. The input is never
 /// logged or persisted: process environments can contain private information.
 pub fn default_profile_matches(environment: &[u8], expected_home: &str) -> Result<()> {
@@ -84,18 +132,31 @@ pub fn account(uid: u32) -> Result<(String, String)> {
 
 /// Check both the frontend and the actual Shell use the account's default
 /// profile. Reject PID replacement, unknown owners, and non-Shell executables.
-pub fn verify_processes(uid: u32, frontend_pid: u32, shell_pid: u32) -> Result<(String, String)> {
+pub fn verify_processes(
+    uid: u32,
+    frontend_pid: u32,
+    shell_pid: u32,
+    dconf_pid: u32,
+) -> Result<(String, String)> {
     use std::{fs, io::Read, os::unix::fs::MetadataExt};
     let (name, home) = account(uid)?;
+    verify_system_profile()?;
     let expected_shell = fs::canonicalize("/usr/bin/gnome-shell")?;
-    for (pid, is_shell) in [(frontend_pid, false), (shell_pid, true)] {
+    let expected_dconf = fs::canonicalize("/usr/libexec/dconf-service")?;
+    for (pid, expected_exe) in [
+        (frontend_pid, None),
+        (shell_pid, Some(&expected_shell)),
+        (dconf_pid, Some(&expected_dconf)),
+    ] {
         let before = crate::platform::process_identity(pid)?;
         let dir = format!("/proc/{pid}");
         if fs::metadata(&dir)?.uid() != uid {
             bail!("Session process belongs to another user");
         }
-        if is_shell && fs::canonicalize(format!("{dir}/exe"))? != expected_shell {
-            bail!("Session process is not GNOME Shell");
+        if let Some(exe) = expected_exe {
+            if fs::canonicalize(format!("{dir}/exe"))? != *exe {
+                bail!("Unexpected session service executable");
+            }
         }
         let mut environment = Vec::new();
         fs::File::open(format!("{dir}/environ"))?

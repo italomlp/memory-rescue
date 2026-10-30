@@ -53,6 +53,8 @@ jobs:
           ./scripts/test-tray.sh
           ./scripts/test-gtk.sh
           GSETTINGS_BACKEND=memory /usr/bin/python3 tests/gnome/settings-memory.py
+          dbus-run-session -- ./tests/gnome/dconf-isolation.sh
+          dbus-run-session -- ./tests/gnome/dconf-pinned.sh
           gjs -m tests/gnome/policy.js
           gjs -m tests/gnome/restart-policy.js
       - name: GNOME 46 isolated workspace checks

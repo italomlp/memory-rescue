@@ -2,7 +2,7 @@
 
 ## Tray, closing and quitting
 
-During mandatory recovery, the bundled GNOME Shell extension keeps the recovery window on all workspaces and restores it if minimized. Once the window can be hidden, it returns to normal workspace behavior. The status line reports when the extension is unavailable or still waiting for GNOME to discover it. After a first installation, discovery may require signing out and in; the package does not restart the desktop. Automatic setup currently supports GNOME 46 and 50 with the default user dconf profile. Other profiles retain ordinary window behavior.
+During mandatory recovery, the bundled GNOME Shell extension keeps the recovery window on all workspaces and restores it if minimized. Once the window can be hidden, it returns to normal workspace behavior. The status line reports when the extension is unavailable or still waiting for GNOME to discover it. After a first installation, discovery may require signing out and in; the package does not restart the desktop. Automatic setup currently supports GNOME 46 and 50 with an existing, unredirected default user dconf database. Other profiles retain ordinary window behavior.
 
 Closing the window leaves the controller and resident frontend running. The tray indicator shows the current mode, paused-app count and controller disconnection. Its menu offers **Open Memory Rescue** and **Quit Memory Rescue**.
 

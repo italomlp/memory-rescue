@@ -35,6 +35,10 @@ pub struct ExtensionRecord {
     #[serde(default)]
     pub changed_disabled: bool,
     #[serde(default)]
+    pub db_dir_dev: u64,
+    #[serde(default)]
+    pub db_dir_ino: u64,
+    #[serde(default)]
     pub owner_pid: u32,
     #[serde(default)]
     pub owner_start: u64,

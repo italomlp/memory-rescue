@@ -51,6 +51,13 @@ for i in $(seq 1 100); do
    echo 'Extension loaded in isolated GNOME Shell'
    PYTHONPATH="$repo/frontend" /usr/bin/python3 -c 'from workspace import read_integration_status; status=read_integration_status(); assert status[0] and status[1].split(".")[0] in ("46", "50") and status[2] == 1, status'
    gdbus call --session --dest org.gnome.Shell.Extensions --object-path /org/gnome/Shell/Extensions --method org.gnome.Shell.Extensions.EnableExtension 'memory-rescue-probe@tests.invalid'
+   probe_ready=false
+   for attempt in $(seq 1 30); do
+     probe=$(gdbus call --session --dest org.gnome.Shell.Extensions --object-path /org/gnome/Shell/Extensions --method org.gnome.Shell.Extensions.GetExtensionInfo 'memory-rescue-probe@tests.invalid')
+     if [[ "$probe" == *"'state': <1.0>"* ]]; then probe_ready=true; break; fi
+     sleep .2
+   done
+   if [ "$probe_ready" != true ]; then printf 'Test probe did not load: %s\n' "$probe" >&2; exit 1; fi
    if [ "${MEMORY_RESCUE_SHELL_BACKEND:-wayland}" != x11 ]; then export WAYLAND_DISPLAY=wayland-0; fi
    if [ "${MEMORY_RESCUE_TEST_BACKEND:-wayland}" = x11 ]; then
      export GDK_BACKEND=x11

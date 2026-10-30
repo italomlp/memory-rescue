@@ -89,13 +89,20 @@ impl Api {
     fn begin_extension_setup(
         &self,
         shell_pid: u32,
+        dconf_pid: u32,
+        database: (u64, u64),
         enabled: bool,
         disabled: bool,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         let (uid, process) = caller_process(&header)?;
+        let (db_dir_dev, db_dir_ino) = database;
+        if db_dir_dev == 0 || db_dir_ino == 0 {
+            return Err(denied("Invalid dconf directory identity"));
+        }
         let (username, home) =
-            crate::integration::verify_processes(uid, process.pid, shell_pid).map_err(denied)?;
+            crate::integration::verify_processes(uid, process.pid, shell_pid, dconf_pid)
+                .map_err(denied)?;
         let record = crate::store::ExtensionRecord {
             uid,
             username,
@@ -106,6 +113,8 @@ impl Api {
             disabled,
             changed_enabled: !enabled,
             changed_disabled: disabled,
+            db_dir_dev,
+            db_dir_ino,
             owner_pid: process.pid,
             owner_start: process.start,
             inflight: true,
@@ -128,11 +137,15 @@ impl Api {
     fn recover_extension_setup(
         &self,
         shell_pid: u32,
+        dconf_pid: u32,
+        database: (u64, u64),
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         let (uid, process) = caller_process(&header)?;
+        let (db_dir_dev, db_dir_ino) = database;
         let (name, home) =
-            crate::integration::verify_processes(uid, process.pid, shell_pid).map_err(denied)?;
+            crate::integration::verify_processes(uid, process.pid, shell_pid, dconf_pid)
+                .map_err(denied)?;
         let saved = self
             .shared
             .state
@@ -147,6 +160,8 @@ impl Api {
             || saved.home != home
             || saved.profile != "user"
             || saved.config_home != format!("{home}/.config")
+            || saved.db_dir_dev != db_dir_dev
+            || saved.db_dir_ino != db_dir_ino
         {
             return Err(denied(
                 "Recorded extension profile does not match this session",

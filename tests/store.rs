@@ -14,6 +14,8 @@ fn extension_record_survives_restart_and_reboot() {
         disabled: true,
         changed_enabled: true,
         changed_disabled: true,
+        db_dir_dev: 1,
+        db_dir_ino: 2,
         owner_pid: 0,
         owner_start: 0,
         inflight: false,

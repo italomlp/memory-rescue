@@ -259,6 +259,8 @@ fn removal_refuses_unrestored_extension_records() {
             disabled: true,
             changed_enabled: true,
             changed_disabled: true,
+            db_dir_dev: 1,
+            db_dir_ino: 2,
             owner_pid: 0,
             owner_start: 0,
             inflight: false,
@@ -289,6 +291,8 @@ fn extension_intent_serializes_removal_and_preserves_original_membership() {
         disabled: true,
         changed_enabled: true,
         changed_disabled: true,
+        db_dir_dev: 1,
+        db_dir_ino: 2,
         owner_pid: process.pid,
         owner_start: process.start,
         inflight: true,
@@ -329,6 +333,8 @@ fn extension_crash_recovery_reclaims_only_dead_owner() {
         disabled: true,
         changed_enabled: true,
         changed_disabled: true,
+        db_dir_dev: 1,
+        db_dir_ino: 2,
         owner_pid: process.pid,
         owner_start: process.start,
         inflight: true,
@@ -372,6 +378,8 @@ fn upgrade_retains_extension_record_and_waits_for_inflight_operation() {
             disabled: true,
             changed_enabled: true,
             changed_disabled: true,
+            db_dir_dev: 1,
+            db_dir_ino: 2,
             owner_pid: 0,
             owner_start: 0,
             inflight: true,
@@ -415,6 +423,8 @@ fn removal_ignores_records_with_no_changed_memberships() {
             disabled: false,
             changed_enabled: false,
             changed_disabled: false,
+            db_dir_dev: 1,
+            db_dir_ino: 2,
             owner_pid: 0,
             owner_start: 0,
             inflight: false,
@@ -442,6 +452,8 @@ fn only_a_new_unmodified_extension_intent_can_be_aborted() {
         disabled: false,
         changed_enabled: true,
         changed_disabled: false,
+        db_dir_dev: 1,
+        db_dir_ino: 2,
         owner_pid: process.pid,
         owner_start: process.start,
         inflight: true,
@@ -484,6 +496,8 @@ fn extension_records_are_user_scoped_and_failed_saves_do_not_apply() {
         disabled: false,
         changed_enabled: true,
         changed_disabled: false,
+        db_dir_dev: 1,
+        db_dir_ino: 2,
         owner_pid: process.pid,
         owner_start: process.start,
         inflight: true,
@@ -508,4 +522,39 @@ fn extension_records_are_user_scoped_and_failed_saves_do_not_apply() {
         .saved
         .extension_records
         .contains_key(&1000));
+}
+
+#[test]
+fn extension_setup_rejects_a_replaced_database_directory() {
+    use memory_rescue::store::ExtensionRecord;
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    sh.state.lock().unwrap().saved.boot = memory_rescue::platform::boot_id();
+    let process = memory_rescue::platform::process_identity(std::process::id()).unwrap();
+    let mut record = ExtensionRecord {
+        uid: 1000,
+        username: "person".into(),
+        home: "/home/person".into(),
+        config_home: "/home/person/.config".into(),
+        profile: "user".into(),
+        enabled: false,
+        disabled: false,
+        changed_enabled: true,
+        changed_disabled: false,
+        db_dir_dev: 1,
+        db_dir_ino: 2,
+        owner_pid: process.pid,
+        owner_start: process.start,
+        inflight: true,
+        abort_allowed: true,
+    };
+    sh.begin_extension(record.clone()).unwrap();
+    sh.finish_extension(1000, process.pid, process.start)
+        .unwrap();
+    record.db_dir_ino = 3;
+    assert!(sh.begin_extension(record).is_err());
+    assert_eq!(
+        sh.state.lock().unwrap().saved.extension_records[&1000].db_dir_ino,
+        2
+    );
 }

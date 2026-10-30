@@ -13,6 +13,8 @@ sudo apt install ./memory-rescue_VERSION_amd64.deb
 memory-rescue show
 ```
 
+Replace `VERSION` with the version in the downloaded filename.
+
 The app starts in observation mode. Review its application groups before enabling automatic pausing or emergency termination. The tray menu opens or quits the app.
 
 ## Documentation

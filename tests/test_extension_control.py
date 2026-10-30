@@ -29,9 +29,9 @@ class ControlFlowTest(unittest.TestCase):
   class Client:
    def call(self, method, signature=None, args=()): calls.append((method,args))
   client=Client()
-  with patch.object(control,'installed',return_value=True), patch.object(control,'read_integration_status',return_value=(True,'50',99)), patch.object(control,'shell_pid',return_value=42), patch.object(control,'settings',return_value=store):
+  with patch.object(control,'installed',return_value=True), patch.object(control,'read_integration_status',return_value=(True,'50',99)), patch.object(control,'shell_pid',return_value=42), patch.object(control,'dconf_service',return_value=(':test',43)), patch.object(control,'database_identity',return_value=(1,2)), patch.object(control,'dconf_owner_matches',return_value=True), patch.object(control,'settings',return_value=store), patch.object(control,'pinned_write',side_effect=lambda owner, changes: store.data.update(changes)):
    control.setup(client)
-   self.assertEqual(calls, [('BeginExtensionSetup',(42,False,False)), ('FinishExtensionSetup',())])
+   self.assertEqual(calls, [('BeginExtensionSetup',(42,43,(1,2),False,False)), ('FinishExtensionSetup',())])
    self.assertIn(control.UUID,store.data['enabled-extensions'])
    store.data['enabled-extensions'].append('new-extension')
    control.restore(client, {'enabled':False,'disabled':False,'changed_enabled':True,'changed_disabled':False})
@@ -54,7 +54,7 @@ class ControlFlowTest(unittest.TestCase):
   store=FakeSettings(); store.data['disabled-extensions'].append(control.UUID)
   class Client:
    def call(self,*args): pass
-  with patch.object(control,'settings',return_value=store), patch.object(control,'shell_pid',return_value=42):
+  with patch.object(control,'settings',return_value=store), patch.object(control,'shell_pid',return_value=42), patch.object(control,'dconf_service',return_value=(':test',43)), patch.object(control,'database_identity',return_value=(1,2)), patch.object(control,'dconf_owner_matches',return_value=True), patch.object(control,'pinned_write',side_effect=lambda owner, changes: store.data.update(changes)):
    control.restore(Client(), {'enabled':False,'disabled':False,'changed_enabled':True,'changed_disabled':False})
   self.assertIn(control.UUID,store.data['disabled-extensions'])
  def test_changed_settings_before_write_abort_new_record(self):
@@ -65,7 +65,47 @@ class ControlFlowTest(unittest.TestCase):
    def call(self,method,signature=None,args=()):
     calls.append(method)
     if method=='BeginExtensionSetup': store.data['enabled-extensions'].append('concurrent')
-  with patch.object(control,'installed',return_value=True), patch.object(control,'read_integration_status',return_value=(True,'50',99)), patch.object(control,'shell_pid',return_value=42), patch.object(control,'settings',return_value=store):
+  with patch.object(control,'installed',return_value=True), patch.object(control,'read_integration_status',return_value=(True,'50',99)), patch.object(control,'shell_pid',return_value=42), patch.object(control,'dconf_service',return_value=(':test',43)), patch.object(control,'database_identity',return_value=(1,2)), patch.object(control,'dconf_owner_matches',return_value=True), patch.object(control,'settings',return_value=store), patch.object(control,'pinned_write',side_effect=lambda owner, changes: store.data.update(changes)):
    with self.assertRaises(RuntimeError): control.setup(Client())
   self.assertEqual(calls,['BeginExtensionSetup','AbortExtensionSetup'])
   self.assertEqual(store.data['enabled-extensions'],['other','concurrent'])
+ def test_writer_replacement_before_setup_aborts_without_mutation(self):
+  import extension_control as control
+  from unittest.mock import patch
+  store=FakeSettings(); calls=[]
+  class Client:
+   def call(self,method,signature=None,args=()): calls.append(method)
+  with patch.object(control,'installed',return_value=True), patch.object(control,'read_integration_status',return_value=(True,'50',99)), patch.object(control,'shell_pid',return_value=42), patch.object(control,'dconf_service',return_value=(':old',43)), patch.object(control,'database_identity',return_value=(1,2)), patch.object(control,'dconf_owner_matches',return_value=False), patch.object(control,'settings',return_value=store):
+   with self.assertRaises(control.BeforeWriteConflict): control.setup(Client())
+  self.assertEqual(calls,['BeginExtensionSetup','AbortExtensionSetup'])
+  self.assertNotIn(control.UUID,store.data['enabled-extensions'])
+ def test_writer_replacement_during_restore_keeps_record(self):
+  import extension_control as control
+  from unittest.mock import patch
+  store=FakeSettings(); store.data['enabled-extensions'].append(control.UUID); calls=[]
+  class Client:
+   def call(self,method,signature=None,args=()): calls.append(method)
+  with patch.object(control,'shell_pid',return_value=42), patch.object(control,'dconf_service',return_value=(':old',43)), patch.object(control,'database_identity',return_value=(1,2)), patch.object(control,'dconf_owner_matches',return_value=False), patch.object(control,'settings',return_value=store):
+   with self.assertRaises(control.BeforeWriteConflict): control.restore(Client(), {'enabled':False,'disabled':False,'changed_enabled':True,'changed_disabled':False})
+  self.assertEqual(calls,['RecoverExtensionSetup','FinishExtensionSetup'])
+  self.assertIn(control.UUID,store.data['enabled-extensions'])
+
+class DatabaseIdentityTest(unittest.TestCase):
+ def test_refuses_symlinks_and_tracks_directory_replacement(self):
+  import os, tempfile
+  from types import SimpleNamespace
+  from unittest.mock import patch
+  import extension_control as control
+  with tempfile.TemporaryDirectory() as root:
+   root=Path(root); (root/'.config'/'dconf').mkdir(mode=0o700,parents=True)
+   (root/'.config'/'dconf'/'user').write_text('test')
+   (root/'.config').chmod(0o700)
+   with patch.dict(os.environ,{'HOME':str(root)}), patch('pwd.getpwuid',return_value=SimpleNamespace(pw_dir=str(root))):
+    first=control.database_identity()
+    (root/'.config'/'dconf').rename(root/'.config'/'old-dconf')
+    (root/'.config'/'dconf').mkdir(mode=0o700)
+    (root/'.config'/'dconf'/'user').write_text('test')
+    self.assertNotEqual(first,control.database_identity())
+    (root/'.config'/'dconf'/'user').unlink()
+    (root/'.config'/'dconf'/'user').symlink_to(root/'.config'/'old-dconf'/'user')
+    with self.assertRaises(RuntimeError): control.database_identity()
