@@ -2,7 +2,7 @@
 
 Last updated: 2026-11-03. Initial repository import records the existing implementation; it does not reconstruct historical commits.
 
-## Current milestone: 0.1.4 experimental prerelease
+## Current milestone: 0.1.5 experimental prerelease
 
 Implemented: observer, system D-Bus controller, GTK4 frontend, recovery CLI, manual pause/reclaim/resume/quit, automatic escalation policy, persisted pause ownership, native Debian packaging and complete uninstall.
 

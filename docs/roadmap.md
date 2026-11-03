@@ -14,3 +14,5 @@ The implementation exists; the following acceptance work remains open. Never del
 Personal trial sequence: observation first, automatic pausing after grouping is verified, emergency termination only after recovery is trusted. Record dates, environment, outcomes and limitations in validation.md. Any agent-local termination must be recorded separately from global OOM events.
 
 Non-GNOME desktops and broader Linux distribution packaging are future compatibility work. Application-specific priorities are deferred to a possible later version.
+
+For native package candidates and the decision on AppImage, Flatpak and Snap, see [distribution](distribution.md). Security review, private vulnerability reporting and mitigation priorities are tracked in the [security assessment](security.md).

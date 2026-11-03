@@ -2,6 +2,28 @@ import os,subprocess,tempfile,unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 class ReleaseTest(unittest.TestCase):
+ def test_publication_requires_manual_dispatch_on_main_after_package(self):
+  workflow=(ROOT/'.github/workflows/release.yml').read_text()
+  self.assertNotIn("tags: ['v*']",workflow)
+  self.assertIn("if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",workflow)
+  self.assertIn('needs: package',workflow)
+  self.assertIn('bash scripts/release-tag.sh',workflow)
+ def test_release_tag_creation_and_retry_are_guarded(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d); remote=root/'remote.git'; repo=root/'repo'
+   subprocess.run(['git','init','--bare',str(remote)],check=True,capture_output=True)
+   subprocess.run(['git','init',str(repo)],check=True,capture_output=True)
+   def git(*args): return subprocess.run(['git','-C',str(repo),*args],check=True,capture_output=True,text=True)
+   git('config','user.email','test@example.invalid');git('config','user.name','Test')
+   (repo/'file').write_text('first');git('add','file');git('commit','-m','first');git('remote','add','origin',str(remote))
+   def run(retry='false'):
+    return subprocess.run(['bash',str(ROOT/'scripts/release-tag.sh'),'v0.1.5',retry],cwd=repo,capture_output=True,text=True)
+   self.assertEqual(run().returncode,0)
+   self.assertNotEqual(run().returncode,0)
+   self.assertEqual(run('true').returncode,0)
+   (repo/'file').write_text('second');git('commit','-am','second')
+   self.assertNotEqual(run('true').returncode,0)
+   self.assertNotEqual(run('invalid').returncode,0)
  def fixture(self,path,version='0.1.2',deb_version='0.1.2'):
   (path/'packaging/debian').mkdir(parents=True)
   (path/'Cargo.toml').write_text(f'[package]\nname="memory-rescue"\nversion="{version}"\n')
