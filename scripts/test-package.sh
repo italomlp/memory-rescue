@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(/usr/bin/python3 scripts/release-metadata.py)
 deb="dist/memory-rescue_${version}_$(dpkg --print-architecture).deb"
+dpkg-deb -f "$deb" Depends | grep -Eq '(^|, )gjs(,|$)'
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 mkdir -p "$root/var/lib/dpkg" "$root/var/log"
