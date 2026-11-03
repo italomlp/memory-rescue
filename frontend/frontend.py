@@ -33,7 +33,7 @@ class Rescue(Gtk.Application):
   self.pages=Gtk.Stack(vexpand=True);outer.append(self.pages)
   home=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_bottom=12)
   self.summary=Gtk.Label(label='Connecting to controller…',xalign=0,wrap=True);self.summary.add_css_class('heading');home.append(self.summary)
-  panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,margin_top=6,margin_bottom=6)
+  panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,margin_top=6,margin_bottom=6);self.recovery_panel=panel
   self.recovery=Gtk.Label(xalign=0,wrap=True);panel.append(self.recovery)
   self.stability=Gtk.ProgressBar();panel.append(self.stability);home.append(panel)
   self.list=Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE);self.list.add_css_class('boxed-list')
@@ -173,12 +173,12 @@ class Rescue(Gtk.Application):
   self.updating_controls=True
   self.auto.set_active(self.settings.mode in ('pause','emergency'));self.emergency.set_active(self.settings.mode=='emergency');self.emergency.set_sensitive(self.auto.get_active() and not self.applying);self.auto.set_sensitive(not self.applying)
   self.updating_controls=False;self.update_settings_label()
-  text,progress=recovery_text(status,True);self.recovery.set_text(text);self.stability.set_fraction(progress);self.stability.set_visible(bool(status.get('dialog_required')))
+  text,progress=recovery_text(status,True);self.recovery.set_text(text);self.stability.set_fraction(progress);self.stability.set_visible('stability' in (status.get('recovery') or {}).get('blockers',[]));self.recovery_panel.set_visible(bool(status.get('dialog_required') or status.get('paused_count')))
   self.render_lists(status)
   self.close_button.set_sensitive(may_dismiss(status))
   events=status.get('events',[]);last=events[-1] if events else None
   estimate='Resume estimates cannot predict future allocations. Applications are resumed one at a time.'
-  self.detail.set_text((f"Latest: {last['action']} — {last.get('detail','')}\n" if last else '')+estimate)
+  self.detail.set_text((f"Latest: {last['action']} — {last.get('detail','')}\n" if last else '')+f'Memory stalls: {pressure:.1f}%\n'+estimate)
   mandatory=bool(status.get('dialog_required') and status.get('can_close') is not True)
   self.settings_button.set_sensitive(not mandatory)
   if mandatory and not self.required:

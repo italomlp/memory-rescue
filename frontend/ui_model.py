@@ -43,13 +43,13 @@ def recovery_text(status,connected):
     if not r:return 'Waiting for recovery measurements from the controller.',0.
     lines=[]
     if r.get('available_bytes') is not None and r.get('required_available_bytes') is not None:
-        lines.append(f"Available: {format_bytes(r['available_bytes'])}  ·  Required headroom: {format_required(r['required_available_bytes'])}")
+        lines.append(f"Available: {format_bytes(r['available_bytes'])}  ·  Memory needed: {format_required(r['required_available_bytes'])}")
     blockers=r.get('blockers',[])
     if 'measurement' in blockers:lines.append('Waiting for current memory and pressure measurements.')
-    if 'headroom' in blockers:lines.append(f"Another {format_required(r.get('additional_available_bytes'))} of available memory is needed.")
-    if 'paused' in blockers:lines.append(f"{r.get('paused_count',0)} applications remain paused. Resume or Force Quit each application.")
+    if 'headroom' in blockers:lines.append(f"More available memory is needed: {format_required(r.get('additional_available_bytes'))} more.")
+    if 'paused' in blockers:lines.append(f"{r.get('paused_count',0)} {'application' if r.get('paused_count',0)==1 else 'applications'} paused. Resume or force-quit each one.")
     if 'pending' in blockers:lines.append(f"{r.get('pending_count',0)} actions pending. Waiting for them to finish.")
-    if 'stalls' in blockers:lines.append('Memory stalls are still too high. Waiting for recovery.')
+    if 'stalls' in blockers:lines.append('Memory stalls are still too high. The system is waiting too often for memory; waiting for recovery.')
     if 'stability' in blockers:
         lines.append(f"Memory recovered. Checking stability: {math.ceil(r.get('stable_remaining_seconds') or 0)} seconds remaining.")
     elif r.get('can_hide'):lines.append('Ready to hide. Monitoring continues in the tray.')

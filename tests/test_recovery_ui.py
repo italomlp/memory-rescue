@@ -35,3 +35,10 @@ class HomeStatusTest(unittest.TestCase):
   self.assertIn('unavailable', ui_model.status_warning({}, False).lower())
   self.assertEqual(ui_model.status_warning({}, True), '')
   self.assertIn('not available', ui_model.status_warning({'capability_errors':['missing feature']}, True).lower())
+
+class RecoveryCopyTest(unittest.TestCase):
+ def test_recovery_explains_required_memory_in_plain_language(self):
+  text,_=ui_model.recovery_text({'recovery':{'available_bytes':1<<30,'required_available_bytes':2<<30,'additional_available_bytes':1<<30,'blockers':['headroom','paused'],'paused_count':1}},True)
+  self.assertIn('More available memory is needed', text)
+  self.assertIn('Resume or force-quit', text)
+  self.assertNotIn('headroom', text.lower())
