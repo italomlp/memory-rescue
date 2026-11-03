@@ -101,3 +101,6 @@ class WindowLayoutTest(unittest.TestCase):
   self.assertTrue(self.app.recovery_panel.get_visible())
   self.assertEqual(self.app.recovery_title.get_text(), 'Memory recovery')
   self.assertIn('More available memory is needed', self.app.recovery.get_text())
+
+ def test_important_message_panel_has_distinct_visual_treatment(self):
+  self.assertTrue(self.app.notice_panel.has_css_class('important-notice'))
