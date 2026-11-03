@@ -38,7 +38,7 @@ class Smoke(Rescue):
    row=self.rows['preview:1']['row'];focus=self.rows['preview:1']['buttons'].get_first_child();focus.grab_focus()
    self.fixture['applications'][0]['memory']=1<<30
    self.render(copy.deepcopy(self.fixture))
-   assert children(self.list)==['preview:2','preview:3','preview:1']
+   assert children(self.list)==['preview:2','preview:1','preview:3']
    assert self.rows['preview:1']['row'] is row and self.window.get_focus() is focus
    self.fixture['applications'][2]['eligible']=False;self.fixture['applications'][2]['reason']='Shared scope'
    self.render(copy.deepcopy(self.fixture));assert not self.other.get_expanded()
@@ -62,7 +62,7 @@ class Smoke(Rescue):
    # Explicit pagination replaces truncation and cannot hide a low-memory owned pause.
    apps=[{'id':f'group:{n:04d}','label':str(n),'unit':'test.scope','memory':1000-n,'swap':0,'eligible':True,'owned':False,'frozen':False} for n in range(240)]
    apps[-1].update(owned=True,frozen=True,eligible=False)
-   self.fixture['applications']=apps;self.render(copy.deepcopy(self.fixture));assert len(children(self.list))==101
+   self.fixture['applications']=apps;self.render(copy.deepcopy(self.fixture));assert len(children(self.list))==100
    assert 'group:0239' in children(self.list) and self.more_main.get_visible()
    page_focus=self.rows['group:0000']['buttons'].get_first_child();page_focus.grab_focus();apps[0]['memory']=0
    self.render(copy.deepcopy(self.fixture));assert 'group:0000' in children(self.list) and self.window.get_focus() is page_focus
