@@ -27,8 +27,8 @@ class Rescue(Gtk.Application):
   self.window.set_default_size(950,700);self.window.connect('close-request',self.close_request)
   outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_top=16,margin_bottom=16,margin_start=20,margin_end=20);self.window.set_child(outer)
   header=Gtk.Box(spacing=10);title=Gtk.Label(label='Memory Rescue',xalign=0,hexpand=True);title.add_css_class('title-1');header.append(title)
-  self.home_button=Gtk.Button(label='Home');self.home_button.connect('clicked',lambda *_:self.pages.set_visible_child_name('home'));header.append(self.home_button)
-  self.settings_button=Gtk.Button(label='Settings');self.settings_button.connect('clicked',lambda *_:self.pages.set_visible_child_name('settings'));header.append(self.settings_button);outer.append(header)
+  self.home_button=Gtk.ToggleButton(label='Home');self.home_button.connect('toggled',lambda button:button.get_active() and self.pages.set_visible_child_name('home'));header.append(self.home_button)
+  self.settings_button=Gtk.ToggleButton(label='Settings');self.settings_button.set_group(self.home_button);self.settings_button.connect('toggled',lambda button:button.get_active() and self.pages.set_visible_child_name('settings'));header.append(self.settings_button);outer.append(header)
   self.warning=Gtk.Label(xalign=0,wrap=True);self.warning.add_css_class('warning');self.warning.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.warning.set_visible(False);outer.append(self.warning)
   self.message=Gtk.Label(xalign=0,wrap=True);self.message.add_css_class('warning');self.message.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.message.set_visible(False);outer.append(self.message)
   self.pages=Gtk.Stack(vexpand=True);outer.append(self.pages)
@@ -55,6 +55,7 @@ class Rescue(Gtk.Application):
   self.settings_label=Gtk.Label(xalign=0,wrap=True);settings.append(self.settings_label)
   self.apply_button=Gtk.Button(label='Apply settings',halign=Gtk.Align.START);self.apply_button.connect('clicked',self.apply_mode);settings.append(self.apply_button)
   settings_scroll=Gtk.ScrolledWindow(vexpand=True);settings_scroll.set_child(settings);self.pages.add_named(settings_scroll,'settings')
+  self.pages.connect('notify::visible-child-name',self.sync_navigation);self.home_button.set_active(True)
   self.integration_notice=Gtk.Label(xalign=0,wrap=True);self.integration_notice.add_css_class('dim-label');self.integration_notice.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.integration_notice.set_visible(False);home.insert_child_after(self.integration_notice,self.summary)
   self.maintenance=Gtk.Expander(label='Diagnostics and maintenance');settings.append(self.maintenance)
   maintenance_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10,margin_top=8);self.maintenance.set_child(maintenance_box)
@@ -72,6 +73,10 @@ class Rescue(Gtk.Application):
    self.tray=Tray(self.window.present,self.request_quit,self.tray_available)
   except Exception as e:self.error('Tray unavailable: '+str(e))
   self.poll();GLib.timeout_add(1000,self.poll);self.poll_integration();GLib.timeout_add_seconds(10,self.poll_integration)
+ def sync_navigation(self,*_):
+  page=self.pages.get_visible_child_name()
+  if page=='home':self.home_button.set_active(True)
+  elif page=='settings':self.settings_button.set_active(True)
  def update_integration(self):
   from workspace import integration_message
   text=integration_message(*self.integration,self.connected)
@@ -244,7 +249,10 @@ class Rescue(Gtk.Application):
     r['buttons'].append(b)
    r['actions']=actions
   child=r['buttons'].get_first_child()
-  while child:child.set_sensitive(ident not in status.get('pending',[]));child=child.get_next_sibling()
+  mandatory=bool(status.get('dialog_required') and status.get('can_close') is not True)
+  while child:
+   child.set_sensitive(ident not in status.get('pending',[]) and not (mandatory and child.get_label()==LABELS['pause']))
+   child=child.get_next_sibling()
  def confirm(self,title,text,callback):
   dialog=Gtk.MessageDialog(transient_for=self.window,modal=True,message_type=Gtk.MessageType.WARNING,buttons=Gtk.ButtonsType.CANCEL,text=title,secondary_text=text)
   dialog.add_button('Continue',Gtk.ResponseType.ACCEPT)
@@ -304,6 +312,7 @@ class Rescue(Gtk.Application):
  def request_quit(self):
   self.window.present()
   if self.quitting:return
+  if self.required:self.error('Finish memory recovery before quitting Memory Rescue.');return
   if self.applying:self.error('Wait for settings to finish saving before quitting.');return
   if not self.connected or not may_quit(self.snapshot):
    self.error('Resolve paused applications and pending actions before quitting. If the controller is unavailable, use the recovery CLI.');return

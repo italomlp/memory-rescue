@@ -52,3 +52,22 @@ class WindowLayoutTest(unittest.TestCase):
    self.app.render({'mode':'observe', 'configured_mode':'observe', 'can_close':True})
   self.assertFalse(self.app.warning.get_visible())
   self.assertIn('Monitoring only', self.app.settings_label.get_text())
+
+ def test_navigation_selection_tracks_active_page(self):
+  self.assertTrue(self.app.home_button.get_active())
+  self.app.pages.set_visible_child_name('settings')
+  self.assertTrue(self.app.settings_button.get_active())
+  self.assertFalse(self.app.home_button.get_active())
+
+ def test_mandatory_recovery_disables_pause_and_non_recovery_navigation(self):
+  status={'mode':'observe','configured_mode':'observe','dialog_required':True,'can_close':False,'paused_count':0,'pending':[], 'applications':[{'id':'a','label':'Editor','unit':'app-editor.scope','memory':1024,'eligible':True}]}
+  with patch.object(self.app, 'manage_extension'):
+   self.app.render(status)
+  self.assertFalse(self.app.settings_button.get_sensitive())
+  self.assertFalse(self.app.close_button.get_sensitive())
+  buttons=self.app.rows['a']['buttons']
+  self.assertFalse(buttons.get_first_child().get_sensitive())
+  self.assertTrue(buttons.get_last_child().get_sensitive())
+  with patch.object(self.app, 'confirm') as confirm:
+   self.app.request_quit()
+   confirm.assert_not_called()
