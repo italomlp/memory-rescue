@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (planned for 0.1.5)
+
+- Reorganize the home screen around monitoring and recovery, with a separate settings screen and plain-language status.
+- Put tool-paused applications first and move scope and swap information into application details.
+- Move diagnostics, log export and guarded uninstall to Settings. Keep controller and desktop-integration warnings visible.
+- Keep observation as the default and preserve existing recovery and intervention safeguards. KDE and other non-GNOME desktops remain unvalidated.
+
 ## 0.1.4 — workspace recovery
 
 - Add GNOME Shell workspace handling for mandatory recovery and retain ordinary window behavior otherwise.
