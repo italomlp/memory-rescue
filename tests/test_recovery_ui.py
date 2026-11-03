@@ -26,3 +26,12 @@ class SettingsDraftTest(unittest.TestCase):
   draft.edit('pause');draft.receive('emergency');self.assertEqual(draft.mode,'pause');self.assertTrue(draft.dirty)
   draft.receive('observe');self.assertEqual(draft.mode,'pause');self.assertTrue(draft.dirty)
   draft.saved('pause');self.assertFalse(draft.dirty);self.assertEqual(draft.configured,'pause')
+
+class HomeStatusTest(unittest.TestCase):
+ def test_status_explains_observation_and_suspension(self):
+  self.assertIn('Monitoring only', ui_model.home_status({'mode':'observe'}))
+  self.assertIn('suspended', ui_model.home_status({'mode':'observe','suspended':True}).lower())
+ def test_warning_prioritizes_disconnect_and_clears_when_resolved(self):
+  self.assertIn('unavailable', ui_model.status_warning({}, False).lower())
+  self.assertEqual(ui_model.status_warning({}, True), '')
+  self.assertIn('not available', ui_model.status_warning({'capability_errors':['missing feature']}, True).lower())

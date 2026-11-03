@@ -66,3 +66,21 @@ class SettingsDraft:
         if not dirty:self.mode=mode
     def edit(self,mode):self.mode=mode
     def saved(self,mode):self.configured=self.mode=mode
+
+def home_status(status):
+    if status.get('suspended'):
+        return 'Automatic intervention is suspended until Memory Rescue is reopened.'
+    return {'observe': 'Monitoring only. Memory Rescue will not act automatically.',
+            'pause': 'Automatic pause is enabled.',
+            'emergency': 'Automatic pause and emergency force-quit are enabled.'}.get(status.get('mode'), 'Waiting for monitoring status.')
+
+def status_warning(status, connected):
+    if not connected:
+        return 'Controller unavailable. Existing pauses may still need recovery.'
+    if status.get('capability_errors'):
+        return 'Automatic intervention is not available: ' + '; '.join(status['capability_errors'])
+    if status.get('upgrading'):
+        return 'Preparing for upgrade. Automatic intervention is disabled. Resolve paused applications and retry the upgrade, or cancel using the recovery command.'
+    if status.get('uninstalling'):
+        return 'Preparing for uninstall. Automatic intervention is disabled. Resolve paused applications and retry uninstall, or cancel using the recovery command.'
+    return ''

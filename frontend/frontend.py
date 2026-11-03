@@ -4,7 +4,7 @@ os.environ['PYTHONDONTWRITEBYTECODE']='1'
 import gi
 gi.require_version('Gtk','4.0')
 from gi.repository import Gtk,Gio,GLib
-from ui_model import format_bytes,actions_for,may_dismiss,may_quit,recovery_text,application_groups,SettingsDraft
+from ui_model import format_bytes,actions_for,may_dismiss,may_quit,recovery_text,application_groups,SettingsDraft,home_status,status_warning
 import client
 LABELS={'pause':'Pause','resume':'Resume','quit':'Quit','force-quit':'Force Quit'}
 class Rescue(Gtk.Application):
@@ -31,6 +31,7 @@ class Rescue(Gtk.Application):
   panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,margin_top=6,margin_bottom=6)
   self.recovery=Gtk.Label(xalign=0,wrap=True);self.recovery.add_css_class('heading');panel.append(self.recovery)
   self.stability=Gtk.ProgressBar();panel.append(self.stability);outer.append(panel)
+  self.warning=Gtk.Label(xalign=0,wrap=True);self.warning.add_css_class('warning');outer.append(self.warning)
   self.message=Gtk.Label(xalign=0,wrap=True);self.message.add_css_class('warning');outer.append(self.message)
   controls=Gtk.Box(spacing=12);self.auto=Gtk.CheckButton(label='Automatically pause applications');self.emergency=Gtk.CheckButton(label='Allow emergency force-quit (up to two apps)');self.auto.connect('toggled',lambda *_:self.emergency.set_sensitive(self.auto.get_active()));controls.append(self.auto);controls.append(self.emergency)
   self.apply_button=Gtk.Button(label='Apply');self.apply_button.connect('clicked',self.apply_mode);controls.append(self.apply_button);outer.append(controls)
@@ -144,7 +145,7 @@ class Rescue(Gtk.Application):
   self.update_integration()
   if self.workspace:self.workspace.disconnect()
   if self.tray:self.tray.update(self.snapshot,False)
-  self.message.set_text('Controller unavailable. Existing pauses may still need recovery. '+text);self.close_button.set_sensitive(False);self.recovery.set_text(recovery_text(self.snapshot,False)[0]);self.stability.set_fraction(0);self.apply_button.set_sensitive(False);return False
+  self.warning.set_text(status_warning({},False)+' '+text);self.close_button.set_sensitive(False);self.recovery.set_text(recovery_text(self.snapshot,False)[0]);self.stability.set_fraction(0);self.apply_button.set_sensitive(False);return False
  def render(self,status):
   self.polling=False;self.connected=True;self.snapshot=status
   if status.get('controller_id') and self.integration_controller!=status['controller_id']:
@@ -154,10 +155,8 @@ class Rescue(Gtk.Application):
   if self.workspace:self.workspace.update(status)
   if self.tray:self.tray.update(status)
   s=status.get('sample') or {};pressure=100*status.get('memory_full_fraction',0)
-  self.summary.set_text(f"{format_bytes(s.get('available'))} available of {format_bytes(s.get('total'))}  ·  Memory stalls {pressure:.1f}%  ·  Mode: {status.get('mode','unknown')}  ·  {status.get('paused_count',0)} paused")
-  if status.get('capability_errors'):self.message.set_text('Unsupported for intervention: '+'; '.join(status['capability_errors']))
-  elif status.get('upgrading'):self.message.set_text('Upgrade preparation: automatic intervention is disabled. Resolve remaining pauses and retry the upgrade, or cancel with memory-rescue cancel-uninstall.')
-  elif status.get('uninstalling'):self.message.set_text('Uninstall preparation: automatic intervention is disabled. Resolve remaining pauses, then retry Uninstall Completely. Cancel with memory-rescue cancel-uninstall.')
+  self.summary.set_text(f"{format_bytes(s.get('available'))} available of {format_bytes(s.get('total'))}  ·  {home_status(status)}  ·  {status.get('paused_count',0)} paused")
+  self.warning.set_text(status_warning(status,True))
   self.settings.receive(status.get('configured_mode',status.get('mode','observe')))
   self.updating_controls=True
   self.auto.set_active(self.settings.mode in ('pause','emergency'));self.emergency.set_active(self.settings.mode=='emergency');self.emergency.set_sensitive(self.auto.get_active() and not self.applying);self.auto.set_sensitive(not self.applying)
