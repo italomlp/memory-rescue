@@ -74,6 +74,10 @@ try:
     call('io.github.memoryrescue.UI', '/test/memoryrescue/Fixture', 'test.memoryrescue.Fixture', 'OpenDialog')
     confirmation = wait('recovery confirmation dialog', lambda: inspect('Recovery confirmation'))
     assert confirmation['pid'] == procs[0].pid and confirmation['visibleOnActive'], confirmation
+    act('Recovery test', 'switch-first')
+    wait('confirmation follows recovery to workspace 1', lambda: inspect('Recovery confirmation')['active'] == 0 and inspect('Recovery confirmation')['visibleOnActive'])
+    act('Recovery test', 'switch')
+    wait('confirmation follows recovery to workspace 2', lambda: inspect('Recovery confirmation')['active'] == 1 and inspect('Recovery confirmation')['visibleOnActive'])
     act('Recovery test', 'minimize')
     wait('mandatory window restored', lambda: not inspect('Recovery test')['minimized'])
     act('Unrelated test', 'minimize')

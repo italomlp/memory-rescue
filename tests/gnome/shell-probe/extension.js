@@ -35,6 +35,7 @@ export default class Probe extends Extension {
         if (action === 'minimize') w.minimize();
         else if (action === 'stick') w.stick();
         else if (action === 'unstick') w.unstick();
+        else if (action === 'switch-first') global.workspace_manager.get_workspace_by_index(0).activate(global.get_current_time());
         else if (action === 'switch') {
             const manager = global.workspace_manager;
             if (manager.get_n_workspaces() < 2) manager.append_new_workspace(false, global.get_current_time());
