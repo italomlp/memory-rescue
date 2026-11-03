@@ -558,3 +558,38 @@ fn extension_setup_rejects_a_replaced_database_directory() {
         2
     );
 }
+
+#[test]
+fn status_exposes_translatable_diagnostics_without_changing_legacy_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    let app: memory_rescue::platform::Application = serde_json::from_value(serde_json::json!({"id":"1000:1","unit":"app-test.scope","label":"test","uid":1000,"relative":"unused","inode":1,"memory":1,"anon":1,"swap":0,"growth":0,"frozen":false,"owned":false,"eligible":false,"reason":"Empty or mixed-credential scope","members":[]})).unwrap();
+    {
+        let mut s = sh.state.lock().unwrap();
+        s.apps.insert(1000, vec![app]);
+        s.errors = vec![
+            "MVP supports Ubuntu 24.04 or later".into(),
+            "Required interface missing: /proc/pressure/memory".into(),
+            "External error".into(),
+        ];
+    }
+    let status = sh.status(1000);
+    assert_eq!(
+        status["applications"][0]["reason"],
+        "Empty or mixed-credential scope"
+    );
+    assert_eq!(
+        status["applications"][0]["reason_code"],
+        "empty_or_mixed_credentials"
+    );
+    assert_eq!(status["capability_errors"][2], "External error");
+    assert_eq!(
+        status["capability_diagnostics"][0]["code"],
+        "unsupported_os"
+    );
+    assert_eq!(
+        status["capability_diagnostics"][1]["params"]["path"],
+        "/proc/pressure/memory"
+    );
+    assert!(status["capability_diagnostics"][2]["code"].is_null());
+}
