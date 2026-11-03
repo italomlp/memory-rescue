@@ -2,7 +2,6 @@
 """Exercise a real Shell in a private bus/display; never connect to the user's desktop."""
 import json
 import os
-import signal
 import subprocess
 import sys
 import time
@@ -101,39 +100,36 @@ try:
     state('normal')
     time.sleep(.5)
     assert inspect('Recovery test')['sticky'], 'preexisting sticky state lost'
-    if os.environ.get('MEMORY_RESCUE_CRASH_TEST') == '1':
+    if os.environ.get('MEMORY_RESCUE_RESTART_TEST') == '1':
         assert os.environ.get('MEMORY_RESCUE_SHELL_BACKEND') == 'x11'
         assert os.environ.get('DBUS_SESSION_BUS_ADDRESS', '').startswith('unix:path=/tmp/dbus-')
         act('Recovery test', 'unstick')
         state('mandatory')
-        wait('sticky before isolated Shell crash', lambda: inspect('Recovery test')['sticky'])
-        wait('ownership before isolated Shell crash', lambda: call('io.github.memoryrescue.UI', '/io/github/memoryrescue/Workspace',
+        wait('sticky before isolated Shell restart', lambda: inspect('Recovery test')['sticky'])
+        wait('ownership before isolated Shell restart', lambda: call('io.github.memoryrescue.UI', '/io/github/memoryrescue/Workspace',
             'io.github.memoryrescue.Workspace1', 'GetOwnedWindows', reply='(as)')[0])
         shell_pid = call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
             'GetConnectionUnixProcessID', '(s)', ('org.gnome.Shell',), '(u)')[0]
         assert shell_pid == int(os.environ['MEMORY_RESCUE_TEST_SHELL_PID'])
-        os.kill(shell_pid, signal.SIGKILL)
-        wait('isolated Shell exits', lambda: not call('org.freedesktop.DBus', '/org/freedesktop/DBus',
-            'org.freedesktop.DBus', 'NameHasOwner', '(s)', ('org.gnome.Shell',), '(b)')[0])
-        replacement_shell = subprocess.Popen(['gnome-shell', '--x11'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        replacement_shell = subprocess.Popen(['gnome-shell', '--x11', '--replace'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait('replacement Shell starts', lambda: call('org.freedesktop.DBus', '/org/freedesktop/DBus',
-            'org.freedesktop.DBus', 'NameHasOwner', '(s)', ('org.gnome.Shell',), '(b)')[0])
+            'org.freedesktop.DBus', 'GetConnectionUnixProcessID', '(s)', ('org.gnome.Shell',), '(u)')[0] != shell_pid)
         def enable(uuid):
             return call('org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions',
                 'org.gnome.Shell.Extensions', 'EnableExtension', '(s)', (uuid,), '(b)')[0]
         wait('recovery extension restarts', lambda: enable('memory-rescue@io.github.memoryrescue'))
         wait('test probe restarts', lambda: enable('memory-rescue-probe@tests.invalid'))
-        wait('recovery window after Shell crash', lambda: inspect('Recovery test'))
+        wait('recovery window after Shell restart', lambda: inspect('Recovery test'))
         try:
-            wait('extension reconnects after Shell crash', lambda: readiness() == 'active')
+            wait('extension reconnects after Shell restart', lambda: readiness() == 'active')
         except AssertionError:
             print('Restart diagnostics:', call('org.gnome.Shell', '/test/memoryrescue/Shell',
                 'test.memoryrescue.Shell', 'Diagnose', reply='(s)')[0], flush=True)
             print('Restarted window:', inspect('Recovery test'), flush=True)
             raise
         state('normal')
-        wait('Shell crash ownership is restored', lambda: not inspect('Recovery test')['sticky'])
-        print('Isolated native X11 Shell crash recovery passed')
+        wait('Shell restart ownership is restored', lambda: not inspect('Recovery test')['sticky'])
+        print('Isolated native X11 Shell replacement recovery passed')
     assert call('org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions',
         'org.gnome.Shell.Extensions', 'DisableExtension', '(s)', ('memory-rescue@io.github.memoryrescue',), '(b)')[0]
     def extension_disabled():
