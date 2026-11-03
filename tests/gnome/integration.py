@@ -54,7 +54,9 @@ try:
             'io.github.memoryrescue.WorkspaceIntegration1', 'GetStatus', reply='(s)')[0]
     wait('extension recognizes the recovery window', lambda: readiness() == 'active')
     env = dict(os.environ, PYTHONPATH=str(here.parents[1] / 'frontend'))
-    subprocess.run(['/usr/bin/python3', '-c', 'from workspace import read_integration_status; assert read_integration_status()[2] == 101'], env=env, check=True)
+    sys.path.insert(0, env['PYTHONPATH'])
+    from workspace import read_integration_status
+    wait('frontend reports active integration', lambda: read_integration_status()[2] == 101)
     state('mandatory')
     wait('mandatory window sticky', lambda: inspect('Recovery test')['sticky'])
     wait('ownership recorded by frontend', lambda: call('io.github.memoryrescue.UI', '/io/github/memoryrescue/Workspace',
@@ -133,7 +135,7 @@ try:
             'org.gnome.Shell.Extensions', 'GetExtensionInfo', '(s)', ('memory-rescue@io.github.memoryrescue',), '(a{sv})')
         return info.get('state') in (2.0, 6.0)
     wait('disabled extension reported', extension_disabled)
-    subprocess.run(['/usr/bin/python3', '-c', 'from workspace import read_integration_status; assert read_integration_status()[2] in (2,6)'], env=env, check=True)
+    wait('frontend reports disabled integration', lambda: read_integration_status()[2] in (2, 6))
     print('GNOME Shell workspace integration passed')
 finally:
     if replacement_shell:
