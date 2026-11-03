@@ -1,5 +1,27 @@
 """Frontend recovery state; never exposes process details or control methods."""
 
+def installed_shell_version(bus):
+    """Use the system binary only if it is the running Shell's exact executable."""
+    import os, re, subprocess
+    from gi.repository import Gio, GLib
+    try:
+        pid = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+            'GetConnectionUnixProcessID', GLib.Variant('(s)', ('org.gnome.Shell',)),
+            GLib.VariantType.new('(u)'), Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+        binary = '/usr/bin/gnome-shell'
+        if not os.path.samestat(os.stat(binary), os.stat(f'/proc/{pid}/exe')):
+            return None
+        output = subprocess.run([binary, '--version'], capture_output=True, text=True, timeout=2, check=True).stdout.strip()
+        current = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+            'GetConnectionUnixProcessID', GLib.Variant('(s)', ('org.gnome.Shell',)),
+            GLib.VariantType.new('(u)'), Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+        if current != pid or not os.path.samestat(os.stat(binary), os.stat(f'/proc/{pid}/exe')):
+            return None
+        match = re.fullmatch(r'GNOME Shell ([0-9]+(?:\.[0-9]+)*)', output)
+        return match.group(1) if match else None
+    except (GLib.Error, OSError, ValueError, subprocess.SubprocessError):
+        return None
+
 def integration_message(gnome, version, extension_state, connected):
     if not connected:
         return 'Workspace integration: controller disconnected; cross-workspace visibility is unconfirmed.'
@@ -38,6 +60,8 @@ def read_integration_status():
                                     GLib.VariantType.new('(v)'), Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
         except GLib.Error:
             version = None
+        if not version:
+            version = installed_shell_version(bus)
         data = bus.call_sync(dest, path, iface, 'GetExtensionInfo',
                              GLib.Variant('(s)', ('memory-rescue@io.github.memoryrescue',)),
                              GLib.VariantType.new('(a{sv})'), Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]

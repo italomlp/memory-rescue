@@ -19,6 +19,20 @@ class WorkspaceStateTest(unittest.TestCase):
   self.assertEqual(s.state,'unknown');self.assertTrue(s.was_mandatory)
 
 class IntegrationStatusTest(unittest.TestCase):
+ def test_version_fallback_requires_running_shell_binary(self):
+  from unittest.mock import patch
+  from types import SimpleNamespace
+  try:
+   from gi.repository import GLib
+  except ImportError:
+   self.skipTest('GI unavailable')
+  from workspace import installed_shell_version
+  class Bus:
+   def call_sync(self,*args):return GLib.Variant('(u)',(123,))
+  with patch('os.stat',return_value=object()),patch('os.path.samestat',return_value=True),patch('subprocess.run',return_value=SimpleNamespace(stdout='GNOME Shell 46.2\n')):
+   self.assertEqual(installed_shell_version(Bus()),'46.2')
+  with patch('os.stat',return_value=object()),patch('os.path.samestat',return_value=False),patch('subprocess.run') as run:
+   self.assertIsNone(installed_shell_version(Bus()));run.assert_not_called()
  def test_disabled_state_survives_missing_shell_version(self):
   from unittest.mock import patch
   try:
@@ -32,8 +46,10 @@ class IntegrationStatusTest(unittest.TestCase):
     if method=='Get':raise GLib.Error('version unavailable')
     if method=='GetExtensionInfo':return GLib.Variant('(a{sv})',({'state':GLib.Variant('d',2.0)},))
     raise AssertionError(method)
-  with patch.dict('os.environ',{'XDG_CURRENT_DESKTOP':'GNOME'}),patch.object(Gio,'bus_get_sync',return_value=Bus()):
+  with patch.dict('os.environ',{'XDG_CURRENT_DESKTOP':'GNOME'}),patch.object(Gio,'bus_get_sync',return_value=Bus()),patch('workspace.installed_shell_version',return_value=None):
    self.assertEqual(read_integration_status(),(True,None,2))
+  with patch.dict('os.environ',{'XDG_CURRENT_DESKTOP':'GNOME'}),patch.object(Gio,'bus_get_sync',return_value=Bus()),patch('workspace.installed_shell_version',return_value='46.2'):
+   self.assertEqual(read_integration_status(),(True,'46.2',2))
  def test_reports_unsupported_disabled_and_unavailable_without_claiming_active(self):
   from workspace import integration_message
   self.assertIn('unsupported',integration_message(False, '50', 1, True).lower())
