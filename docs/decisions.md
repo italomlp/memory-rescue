@@ -46,9 +46,9 @@ Provide a separate simulation with clearly labeled example applications, low hea
 
 User clarified that the preview was only for local inspection. Remove every installed preview/demo entry point and simulation implementation; retain synthetic fixtures and a GTK smoke harness under tests/ only. Normal application code always uses the real controller.
 
-## 12. Automated Ubuntu releases (0.1.2)
+## 12. Automated Ubuntu releases (0.1.2; superseded release trigger)
 
-GitHub Actions uses Ubuntu 24.04 amd64, mise for Rust and apt for native dependencies. Main/PR/manual runs test and package; matching version-tag runs also publish a prerelease. Validate Cargo/Debian/tag version consistency before publishing. Pin external actions to commits; grant contents write only to the publishing job. Upload the Debian package, tracked-source archive and checksums. Releases stay private with the repository; workload acceptance remains the user's trial responsibility.
+This historical decision is superseded by the manual release workflow in [releases](releases.md). GitHub Actions uses Ubuntu 24.04 amd64, mise for Rust and apt for native dependencies. Main/PR/manual runs test and package; version-tag runs previously published a prerelease. Validate Cargo/Debian/tag version consistency before publishing. Pin external actions to commits; grant contents write only to the publishing job. Upload the Debian package, tracked-source archive and checksums. Releases stay private with the repository; workload acceptance remains the user's trial responsibility.
 
 ## 13. Recovery progress and persistent preferences (0.1.3)
 

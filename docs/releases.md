@@ -1,32 +1,22 @@
 # Releasing Memory Rescue
 
-The private repository's **Test, package and release** workflow runs on main pushes, pull requests, manual dispatch and version-tag pushes. It uses a disposable Ubuntu 24.04 amd64 runner; Rust is installed by mise, native dependencies by apt. Package checks use both an isolated dpkg root and a real install and purge on the disposable runner.
-
-Each run validates package versions, checks Rust formatting/Clippy/tests, runs Python and isolated D-Bus/tray/GTK tests, builds the Debian package and tests its install/purge. Build artifacts are retained for 14 days. Only successful version-tag runs publish a GitHub prerelease with:
-
-- `memory-rescue_X.Y.Z_amd64.deb`
-- `memory-rescue-X.Y.Z-source.tar.gz` (tracked source only)
-- `SHA256SUMS`
+Pull requests and pushes to `main` run the **Test, package and release** workflow on a disposable Ubuntu 24.04 amd64 runner. It checks versions, Rust, Python, isolated D-Bus/tray/GTK and GNOME integration, builds the Debian package, and tests install and purge. Artifacts are retained for 14 days. These runs do not publish releases. Version-tag pushes do not trigger publication.
 
 ## Publish a version
 
-1. Update the version in Cargo.toml and packaging/debian/control, update Cargo.lock with `mise exec -- cargo check`, then update CHANGELOG.md and documentation.
-2. Commit and push those changes.
-3. Tag that commit and push the tag:
+1. Prepare a pull request against `main`: update the version in Cargo.toml and packaging/debian/control, update Cargo.lock with `mise exec -- cargo check`, and update CHANGELOG.md and relevant documentation. Merge it after review and checks. Multiple PRs can be merged between releases; no release branch is needed.
+2. In GitHub Actions, open **Test, package and release**, select **Run workflow**, choose `main`, leave **retry** unchecked, and run it. The workflow uses the version committed to the selected `main` commit; it does not bump versions.
+3. The workflow repeats the checks and package verification. After they succeed, it creates an annotated `vX.Y.Z` tag on that exact commit and publishes a GitHub prerelease with `memory-rescue_X.Y.Z_amd64.deb`, `memory-rescue-X.Y.Z-source.tar.gz` and `SHA256SUMS`. The Cargo and Debian versions must match; an existing tag causes a normal run to fail. Watch the Actions run and inspect the release.
 
-```sh
-version=$(/usr/bin/python3 scripts/release-metadata.py)
-git tag -a "v$version" -m "Memory Rescue $version"
-git push origin "v$version"
-```
-
-The tag must exactly match `v` plus both package versions; mismatches fail. Watch the Actions run and download from the repository's Releases page. The workflow uses the built-in GITHUB_TOKEN; no personal release token is needed. Permissions to run Actions and consume private-repository Actions minutes follow the account's existing GitHub settings.
+The workflow uses `GITHUB_TOKEN`; only the publishing job has contents write permission. Never move a published tag. A manual run selected on a branch other than `main` cannot publish. Publication is serialized between manual runs.
 
 ## Retry and install
 
-A failed unpublished run can be rerun in GitHub Actions. Publication refuses to overwrite an existing release silently; inspect any partially uploaded release before retrying. Already published version tags should not be moved.
+If validation or package verification fails before tagging, fix the problem, merge the correction and start a new normal run. If tagging succeeded but publication failed, inspect the Actions logs, the remote tag, and any partially created release first. The workflow refuses to overwrite an existing release. Resolve any partial release deliberately before retrying; preserve any already published assets and do not silently replace them.
 
-Download assets while authenticated to the private repository, then verify and install:
+Start a new manual run on the same `main` commit with **retry** selected only if the annotated remote tag still resolves to that exact commit. The retry rechecks and rebuilds before publication. If `main` has advanced, a new manual run cannot retry the old commit: inspect the original tag and artifacts and complete recovery manually using GitHub's release tools. Do not move the tag or publish assets from a different commit. A rerun retains its original inputs, so an original run with retry unchecked will refuse the existing tag; in that case use the new manual run while `main` still points to the tagged commit, or recover manually.
+
+Download the release assets and verify before installing:
 
 ```sh
 version=0.1.5
@@ -35,7 +25,7 @@ sha256sum --check SHA256SUMS
 sudo apt install "./memory-rescue_${version}_amd64.deb"
 ```
 
-New installs default to observation mode; upgrades retain settings. There is no automatic updater and no automatic host installation from CI. Checksums detect asset corruption; they are not a separate signing key. Sustained real-pressure acceptance remains outstanding.
+Repository access may be required. Checksums detect corruption; they are not a separate signing key. New installations default to observation mode, upgrades retain settings, and there is no automatic updater. Sustained real-pressure acceptance remains outstanding.
 
 ## Developer-only recovery-window check
 
