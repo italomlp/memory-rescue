@@ -35,7 +35,7 @@ sha256sum --check SHA256SUMS
 sudo apt install "./memory-rescue_${version}_amd64.deb"
 ```
 
-New installs default to observation mode; upgrades retain settings. There is no automatic updater and no automatic host installation from CI. Checksums detect asset corruption; they are not a separate signing key. Real pressure and meeting-continuity acceptance remain personal trial work.
+New installs default to observation mode; upgrades retain settings. There is no automatic updater and no automatic host installation from CI. Checksums detect asset corruption; they are not a separate signing key. Sustained real-pressure acceptance remains outstanding.
 
 ## Developer-only recovery-window check
 

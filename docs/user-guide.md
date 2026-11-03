@@ -20,7 +20,7 @@ The indicator uses StatusNotifierItem/DBusMenu and requires a desktop tray host 
 2. Enable **Automatically pause applications**, leaving emergency force-quit off.
 3. After validating application grouping and recovery, enable **Allow emergency force-quit** if desired.
 
-Each enablement requires administrator authorization; emergency handling itself does not wait for authentication. Every eligible application can be selected, including a meeting browser. Your independent systemd settings can still influence the kernel/oomd's own decisions.
+Each enablement requires administrator authorization; emergency handling itself does not wait for authentication. Every eligible application can be selected. Independent systemd settings can still influence the kernel/oomd's own decisions.
 
 Application discovery uses user-manager cgroup scopes inside the standard `app.slice` hierarchy. Unknown custom slices and `session.slice` are not eligible. Shared services, session infrastructure, empty/mixed-credential groups and groups frozen by something else are ineligible. Terminals and multiprocess apps can span scopes; one row means one isolated scope, not a guarantee that every process with the same application name is in it. Root/foreign processes in delegated Docker scopes make those scopes ineligible. The tool does not move running processes or change launchers.
 

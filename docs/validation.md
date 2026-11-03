@@ -1,4 +1,6 @@
-# Validation record — 2026-10-21
+# Validation record
+
+The initial results below are dated 2026-10-21. Later version-specific results appear in the follow-up sections; they do not imply that every acceptance scenario has passed.
 
 Environment: Ubuntu 26.04.1, kernel 7.0.0-38-generic, systemd259, GNOME/Wayland, Ryzen7 5800X, 32GB installed RAM. Rust1.99.1 installed through mise; Python/GTK bindings provided by Ubuntu. Xvfb was installed through apt for virtual-display tests. The initial apt Rust request was dismissed; no apt Rust toolchain was installed.
 
@@ -40,7 +42,8 @@ The independent reviewer identified the first five issues; covering regressions 
 - Deliberate pressure/OOM scenarios in a constrained VM: rapid allocations, full/absent swap, delayed freezing and ineffective reclaim.
 - Physical controller/UI crash-and-restart scenarios during actual pressure, logout/reboot activation, and independent recovery with a failed controller.
 - Actual GTK-native graceful quit behavior across application families and forced fallback against unresponsive apps.
-- Sustained daily-use performance, meeting continuity and agent throughput.
+- Sustained daily-use responsiveness and workload throughput under representative memory pressure.
+- Recovery after a forced GNOME 46 X11 Shell crash: an isolated test left windows in orphaned Mutter frames whose ownership could not be verified. See the [0.1.4 implementation record](implementation/2026-10-29-workspaces.md).
 
 Automatic emergency termination was tested through synthetic policy cases; a manual force-quit was verified only against a disposable scope. Do not treat this trial as production-hardened or as a guarantee against all freezes. Install defaults remain observation-only so the user can validate grouping and decisions before enabling automation.
 
@@ -71,4 +74,8 @@ Removed the shipped preview feature; its synthetic data and smoke harness now li
 - Independent review identified scheduler suspension, short-action timer reset and frontend lifecycle races. Each fix has a regression observed failing before the fix and passing afterward. Restored pause incidents survive reconciliation; sampling gaps invalidate recovery.
 - Package version is 0.1.3; existing thresholds, emergency budget and system memory settings remain unchanged. Synthetic migration tests preserve configured mode/thresholds, retain same-boot suspension and clear it on simulated reboot.
 
-Persistence testing covers failed writes before commit. The exceptional case of directory-fsync failure after a successful rename remains untested. Deliberate pressure, real reboot and sustained workload acceptance remain user-owned.
+Persistence testing covers failed writes before commit. The exceptional case of directory-fsync failure after a successful rename remains untested. Deliberate pressure and sustained workload acceptance remain outstanding.
+
+## 0.1.4 follow-up — 2026-11-03
+
+Ubuntu 24.04 CI passed Rust, Python, GTK, D-Bus, GNOME 46 workspace and package checks. In a disposable Ubuntu 24.04.5 VM, two users had real sequential GNOME Wayland sessions and distinct unrelated extension settings. Purge refused while a logged-out user's settings remained unresolved; after each user became active, the original enabled and disabled lists were restored and purge removed the application's files, state and processes. The test also verified recovery after removal was initiated with the controller stopped, and confirmed that the corrected package installs its `gjs` dependency. See the [implementation record](implementation/2026-10-29-workspaces.md) for details and the forced X11 crash limitation.

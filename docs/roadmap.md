@@ -8,7 +8,7 @@ The implementation exists; the following acceptance work remains open. Never del
 - [ ] Exercise frontend/controller crashes during pressure, restart reconciliation and independent failed-controller recovery.
 - [ ] Verify GNOME X11, simultaneous graphical sessions, logout and reboot activation.
 - [ ] Test graceful GTK closure and SIGTERM/force-quit fallback across application families.
-- [ ] Run representative meeting, Docker and concurrent-agent workloads, recording host/scope PSI, memory, swap, responsiveness and throughput.
+- [ ] Run representative concurrent workloads, recording host/scope PSI, memory, swap, responsiveness and throughput.
 - [ ] Repeat uninstall during recovery, after crashes and partial installation; compare owned artifacts.
 
 Personal trial sequence: observation first, automatic pausing after grouping is verified, emergency termination only after recovery is trusted. Record dates, environment, outcomes and limitations in validation.md. Any agent-local termination must be recorded separately from global OOM events.
