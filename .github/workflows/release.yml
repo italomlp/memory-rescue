@@ -63,7 +63,7 @@ jobs:
         run: |
           dbus-run-session -- ./tests/gnome/shell-load.sh
           MEMORY_RESCUE_TEST_BACKEND=x11 dbus-run-session -- ./tests/gnome/shell-load.sh
-          MEMORY_RESCUE_SHELL_BACKEND=x11 MEMORY_RESCUE_TEST_BACKEND=x11 xvfb-run -a dbus-run-session -- ./tests/gnome/shell-load.sh
+          MEMORY_RESCUE_CRASH_TEST=1 MEMORY_RESCUE_SHELL_BACKEND=x11 MEMORY_RESCUE_TEST_BACKEND=x11 xvfb-run -a dbus-run-session -- ./tests/gnome/shell-load.sh
       - name: Build and verify Debian package
         run: |
           ./scripts/build-deb.sh

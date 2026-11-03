@@ -2,7 +2,7 @@
 
 The approved plan covers concise documentation, GNOME workspace recovery, automatic extension setup, reversible removal, and isolated validation. Changes on this branch are not installed or released.
 
-The package now contains the GNOME extension and linked documentation. The frontend publishes recovery state and the Shell verifies its session-bus owner, process and window identity. A read-only Shell status reports whether a recognized recovery window is being managed. The frontend records Shell-owned sticky changes in memory; the extension reloads that state when its policy is replaced. An abrupt Shell crash between changing a window and notifying the frontend remains an untested edge.
+The package now contains the GNOME extension and linked documentation. The frontend publishes recovery state and the Shell verifies its session-bus owner, process and window identity. A read-only Shell status reports whether a recognized recovery window is being managed. The frontend records Shell-owned sticky changes in memory; the extension reloads that state when its policy is replaced. An abrupt Shell crash before the ownership notification is delivered remains an untested edge.
 
 The controller stores per-user extension setup intent before mutation, records which memberships were changed, and blocks removal until those memberships are restored. It validates the session account and accepts the default dconf profile only. In-flight setup survives crashes; upgrades retain records and are distinct from removal. The frontend respects later user disabling of the extension. Logged-out users must sign in for restoration; the package operation fails safely when restoration cannot be verified.
 

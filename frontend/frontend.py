@@ -11,7 +11,7 @@ class Rescue(Gtk.Application):
  def __init__(self):
   super().__init__(application_id='io.github.memoryrescue.UI',flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
   self.connect('activate',self.activate_ui);self.connect('command-line',self.command_line)
-  self.window=None;self.snapshot={};self.polling=False;self.rows={};self.previous_mode=None;self.required=False;self.tray=None;self.connected=False;self.quitting=False;self.settings=SettingsDraft();self.updating_controls=False;self.applying=False;self.session_id=None;self.main_limit=100;self.other_limit=100;self.status_generation=0;self.lifecycle=threading.Lock();self.workspace=None;self.integration=(True,None,None);self.integration_polling=False;self.integration_action=False;self.integration_setup_attempted=False;self.integration_restore_attempted=False;self.integration_controller=None;self.integration_error=''
+  self.window=None;self.snapshot={};self.polling=False;self.rows={};self.previous_mode=None;self.required=False;self.tray=None;self.connected=False;self.quitting=False;self.settings=SettingsDraft();self.updating_controls=False;self.applying=False;self.session_id=None;self.main_limit=100;self.other_limit=100;self.status_generation=0;self.lifecycle=threading.Lock();self.workspace=None;self.integration=(True,None,None);self.integration_polling=False;self.integration_action=False;self.integration_setup_attempted=False;self.integration_restore_attempted=False;self.integration_controller=None;self.integration_error='';self.integration_retries={'setup':0,'restore':0}
  def command_line(self,app,cmd):
   arguments=cmd.get_arguments()
   if any(a not in ('--background','--show') for a in arguments[1:]):
@@ -80,7 +80,7 @@ class Rescue(Gtk.Application):
    if not record or status.get('paused_count') or status.get('pending') or self.integration_restore_attempted:return
    self.integration_restore_attempted=True;operation='restore'
   else:
-   self.integration_restore_attempted=False
+   self.integration_restore_attempted=False;self.integration_retries['restore']=0
    if self.integration_setup_attempted:return
    self.integration_setup_attempted=True;operation='setup'
   self.integration_action=True
@@ -89,16 +89,18 @@ class Rescue(Gtk.Application):
     from extension_control import setup,restore
     result=restore(client,record) if operation=='restore' else setup(client,record)
     def complete():
-     self.integration_action=False;self.integration_error='';self.update_integration()
+     self.integration_action=False;self.integration_retries[operation]=0;self.integration_error='';self.update_integration()
      if operation=='restore':self.message.set_text(result+' Retry Uninstall Completely.')
      self.poll_integration();return False
     GLib.idle_add(complete)
    except Exception as e:
     def failed(message=str(e)):
      self.integration_action=False;self.integration_error='Workspace integration '+operation+' failed: '+message;self.update_integration()
-     if operation=='setup' and message=='GNOME Shell is not ready yet':
+     if self.integration_retries[operation]<3:
+      self.integration_retries[operation]+=1
       def retry():
-       self.integration_setup_attempted=False
+       if operation=='setup':self.integration_setup_attempted=False
+       else:self.integration_restore_attempted=False
        return False
       GLib.timeout_add_seconds(10,retry)
      return False
@@ -146,7 +148,7 @@ class Rescue(Gtk.Application):
  def render(self,status):
   self.polling=False;self.connected=True;self.snapshot=status
   if status.get('controller_id') and self.integration_controller!=status['controller_id']:
-   self.integration_controller=status['controller_id'];self.integration_setup_attempted=False;self.integration_restore_attempted=False
+   self.integration_controller=status['controller_id'];self.integration_setup_attempted=False;self.integration_restore_attempted=False;self.integration_retries={'setup':0,'restore':0}
   self.update_integration()
   self.manage_extension(status)
   if self.workspace:self.workspace.update(status)

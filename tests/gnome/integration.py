@@ -2,6 +2,7 @@
 """Exercise a real Shell in a private bus/display; never connect to the user's desktop."""
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -40,6 +41,7 @@ def state(value):
 
 here = Path(__file__).resolve().parent
 procs = []
+replacement_shell = None
 try:
     for app_id, title, publish in [('io.github.memoryrescue.UI', 'Recovery test', 'yes'), ('test.memoryrescue.Other', 'Unrelated test', 'no')]:
         procs.append(subprocess.Popen(['/usr/bin/python3', str(here / 'synthetic-ui.py'), app_id, title, publish]))
@@ -69,6 +71,9 @@ try:
     wait('switched to workspace 2', lambda: inspect('Recovery test')['active'] == 1)
     assert inspect('Recovery test')['visibleOnActive'], 'mandatory window missing from workspace 2'
     assert not inspect('Unrelated test')['visibleOnActive'], 'unrelated window unexpectedly on workspace 2'
+    call('io.github.memoryrescue.UI', '/test/memoryrescue/Fixture', 'test.memoryrescue.Fixture', 'OpenDialog')
+    confirmation = wait('recovery confirmation dialog', lambda: inspect('Recovery confirmation'))
+    assert confirmation['pid'] == procs[0].pid and confirmation['visibleOnActive'], confirmation
     act('Recovery test', 'minimize')
     wait('mandatory window restored', lambda: not inspect('Recovery test')['minimized'])
     act('Unrelated test', 'minimize')
@@ -90,8 +95,47 @@ try:
     state('normal')
     time.sleep(.5)
     assert inspect('Recovery test')['sticky'], 'preexisting sticky state lost'
+    if os.environ.get('MEMORY_RESCUE_CRASH_TEST') == '1':
+        assert os.environ.get('MEMORY_RESCUE_SHELL_BACKEND') == 'x11'
+        assert os.environ.get('DBUS_SESSION_BUS_ADDRESS', '').startswith('unix:path=/tmp/dbus-')
+        act('Recovery test', 'unstick')
+        state('mandatory')
+        wait('sticky before isolated Shell crash', lambda: inspect('Recovery test')['sticky'])
+        wait('ownership before isolated Shell crash', lambda: call('io.github.memoryrescue.UI', '/io/github/memoryrescue/Workspace',
+            'io.github.memoryrescue.Workspace1', 'GetOwnedWindows', reply='(as)')[0])
+        shell_pid = call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+            'GetConnectionUnixProcessID', '(s)', ('org.gnome.Shell',), '(u)')[0]
+        assert shell_pid == int(os.environ['MEMORY_RESCUE_TEST_SHELL_PID'])
+        os.kill(shell_pid, signal.SIGKILL)
+        wait('isolated Shell exits', lambda: not call('org.freedesktop.DBus', '/org/freedesktop/DBus',
+            'org.freedesktop.DBus', 'NameHasOwner', '(s)', ('org.gnome.Shell',), '(b)')[0])
+        replacement_shell = subprocess.Popen(['gnome-shell', '--x11'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        wait('replacement Shell starts', lambda: call('org.freedesktop.DBus', '/org/freedesktop/DBus',
+            'org.freedesktop.DBus', 'NameHasOwner', '(s)', ('org.gnome.Shell',), '(b)')[0])
+        def enable(uuid):
+            return call('org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions',
+                'org.gnome.Shell.Extensions', 'EnableExtension', '(s)', (uuid,), '(b)')[0]
+        wait('recovery extension restarts', lambda: enable('memory-rescue@io.github.memoryrescue'))
+        wait('test probe restarts', lambda: enable('memory-rescue-probe@tests.invalid'))
+        wait('recovery window after Shell crash', lambda: inspect('Recovery test'))
+        wait('extension reconnects after Shell crash', lambda: readiness() == 'active')
+        state('normal')
+        wait('Shell crash ownership is restored', lambda: not inspect('Recovery test')['sticky'])
+        print('Isolated native X11 Shell crash recovery passed')
+    assert call('org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions',
+        'org.gnome.Shell.Extensions', 'DisableExtension', '(s)', ('memory-rescue@io.github.memoryrescue',), '(b)')[0]
+    def extension_disabled():
+        info, = call('org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions',
+            'org.gnome.Shell.Extensions', 'GetExtensionInfo', '(s)', ('memory-rescue@io.github.memoryrescue',), '(a{sv})')
+        return info.get('state') in (2.0, 6.0)
+    wait('disabled extension reported', extension_disabled)
+    subprocess.run(['/usr/bin/python3', '-c', 'from workspace import read_integration_status; assert read_integration_status()[2] in (2,6)'], env=env, check=True)
     print('GNOME Shell workspace integration passed')
 finally:
+    if replacement_shell:
+        replacement_shell.terminate()
+        try: replacement_shell.wait(timeout=3)
+        except subprocess.TimeoutExpired: replacement_shell.kill(); replacement_shell.wait()
     for proc in procs:
         proc.terminate()
     for proc in procs:

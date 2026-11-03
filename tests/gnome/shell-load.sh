@@ -59,6 +59,7 @@ for i in $(seq 1 100); do
    done
    if [ "$probe_ready" != true ]; then printf 'Test probe did not load: %s\n' "$probe" >&2; exit 1; fi
    if [ "${MEMORY_RESCUE_SHELL_BACKEND:-wayland}" != x11 ]; then export WAYLAND_DISPLAY=wayland-0; fi
+   export MEMORY_RESCUE_TEST_SHELL_PID="$shell_pid"
    if [ "${MEMORY_RESCUE_TEST_BACKEND:-wayland}" = x11 ]; then
      export GDK_BACKEND=x11
      if [ "${MEMORY_RESCUE_SHELL_BACKEND:-wayland}" != x11 ]; then

@@ -12,6 +12,7 @@ app_id, title, publish = sys.argv[1:]
 app = Gtk.Application(application_id=app_id, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
 fixture_xml = '''<node><interface name="test.memoryrescue.Fixture">
 <method name="SetState"><arg type="s" direction="in"/></method>
+<method name="OpenDialog"/>
 </interface></node>'''
 refs = []
 
@@ -22,6 +23,13 @@ def activate(application):
         refs.append(publisher)
         bus = application.get_dbus_connection()
         def method(connection, sender, path, interface, method_name, params, invocation):
+            if method_name == 'OpenDialog':
+                dialog = Gtk.MessageDialog(transient_for=window, modal=True, text='Recovery confirmation')
+                dialog.set_title('Recovery confirmation')
+                refs.append(dialog)
+                dialog.present()
+                invocation.return_value(None)
+                return
             state = params.unpack()[0]
             if state == 'unknown':
                 publisher.disconnect()

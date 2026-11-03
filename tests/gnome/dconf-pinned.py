@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'frontend'))
 import extension_control as c
 assert os.environ.get('GSETTINGS_BACKEND') == 'dconf'
 assert os.environ['HOME'].startswith('/tmp/')
+assert os.environ.get('DBUS_SESSION_BUS_ADDRESS', '').startswith('unix:path=/tmp/dbus-')
 account_patch = patch('pwd.getpwuid', return_value=SimpleNamespace(pw_dir=os.environ['HOME']))
 account_patch.start()
 value = c.settings()
