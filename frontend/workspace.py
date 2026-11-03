@@ -32,9 +32,12 @@ def read_integration_status():
         if not shell_present:
             return (True, None, None)
         dest, path, iface = 'org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions', 'org.gnome.Shell.Extensions'
-        version = bus.call_sync(dest, path, 'org.freedesktop.DBus.Properties', 'Get',
-                                GLib.Variant('(ss)', (iface, 'ShellVersion')),
-                                GLib.VariantType.new('(v)'), Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+        try:
+            version = bus.call_sync(dest, path, 'org.freedesktop.DBus.Properties', 'Get',
+                                    GLib.Variant('(ss)', (iface, 'ShellVersion')),
+                                    GLib.VariantType.new('(v)'), Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+        except GLib.Error:
+            version = None
         data = bus.call_sync(dest, path, iface, 'GetExtensionInfo',
                              GLib.Variant('(s)', ('memory-rescue@io.github.memoryrescue',)),
                              GLib.VariantType.new('(a{sv})'), Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]

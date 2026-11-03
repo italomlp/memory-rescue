@@ -19,6 +19,21 @@ class WorkspaceStateTest(unittest.TestCase):
   self.assertEqual(s.state,'unknown');self.assertTrue(s.was_mandatory)
 
 class IntegrationStatusTest(unittest.TestCase):
+ def test_disabled_state_survives_missing_shell_version(self):
+  from unittest.mock import patch
+  try:
+   from gi.repository import Gio,GLib
+  except ImportError:
+   self.skipTest('GI unavailable')
+  from workspace import read_integration_status
+  class Bus:
+   def call_sync(self,dest,path,interface,method,*args):
+    if method=='NameHasOwner':return GLib.Variant('(b)',(True,))
+    if method=='Get':raise GLib.Error('version unavailable')
+    if method=='GetExtensionInfo':return GLib.Variant('(a{sv})',({'state':GLib.Variant('d',2.0)},))
+    raise AssertionError(method)
+  with patch.dict('os.environ',{'XDG_CURRENT_DESKTOP':'GNOME'}),patch.object(Gio,'bus_get_sync',return_value=Bus()):
+   self.assertEqual(read_integration_status(),(True,None,2))
  def test_reports_unsupported_disabled_and_unavailable_without_claiming_active(self):
   from workspace import integration_message
   self.assertIn('unsupported',integration_message(False, '50', 1, True).lower())
