@@ -187,7 +187,7 @@ class Rescue(Gtk.Application):
   self.required=mandatory
   return False
  def sort_rows(self,a,b):
-  ka=(-a.memory,a.ident);kb=(-b.memory,b.ident)
+  ka=(not a.owned,-a.memory,a.ident);kb=(not b.owned,-b.memory,b.ident)
   return (ka>kb)-(ka<kb)
  def load_more(self,main):
   if main:self.main_limit+=100
@@ -217,14 +217,14 @@ class Rescue(Gtk.Application):
  def render_row(self,app,status,target):
   ident=app['id'];r=self.rows.get(ident)
   if not r:
-   row=Gtk.ListBoxRow();row.memory=app.get('memory',0);row.ident=ident
+   row=Gtk.ListBoxRow();row.memory=app.get('memory',0);row.ident=ident;row.owned=bool(app.get('owned'))
    content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6,margin_top=12,margin_bottom=12,margin_start=14,margin_end=14);row.set_child(content)
    box=Gtk.Box(spacing=12);content.append(box)
    label=Gtk.Label(xalign=0,wrap=True,hexpand=True);label.add_css_class('heading');box.append(label)
    buttons=Gtk.Box(spacing=6);box.append(buttons)
    details=Gtk.Expander(label='Details');sub=Gtk.Label(xalign=0,wrap=True,selectable=True);sub.add_css_class('dim-label');details.set_child(sub);content.append(details)
    r={'row':row,'label':label,'sub':sub,'details':details,'buttons':buttons,'actions':None};self.rows[ident]=r;target.append(row)
-  row=r['row'];row.memory=app.get('memory',0);row.ident=ident
+  row=r['row'];row.memory=app.get('memory',0);row.ident=ident;row.owned=bool(app.get('owned'))
   if row.get_parent()!=target:
    row.get_parent().remove(row);target.append(row)
   state='Paused' if app.get('frozen') else 'Pausing' if app.get('owned') else 'Running'

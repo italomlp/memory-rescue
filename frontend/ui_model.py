@@ -32,7 +32,7 @@ def format_required(value):
     return format_bytes(math.ceil((value or 0)/(1<<30)*10)/10*(1<<30)) if (value or 0)>=(1<<30) else format_bytes(math.ceil((value or 0)/(1<<20))*(1<<20))
 
 def application_groups(apps,status):
-    ordered=sorted(apps,key=lambda a:(-a.get('memory',0),a['id']))
+    ordered=sorted(apps,key=lambda a:(not a.get('owned',False),-a.get('memory',0),a['id']))
     return ([a for a in ordered if a.get('owned') or actions_for(a,status)],
             [a for a in ordered if not a.get('owned') and not actions_for(a,status)])
 

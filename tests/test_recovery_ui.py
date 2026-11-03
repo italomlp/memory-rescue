@@ -16,7 +16,7 @@ class RecoveryUiTest(unittest.TestCase):
  def test_grouping_is_ram_sorted_and_never_hides_owned_recovery_records(self):
   apps=[{'id':'a','memory':3,'owned':True,'eligible':False},{'id':'b','memory':7,'eligible':True},{'id':'c','memory':8,'eligible':False},{'id':'d','memory':7,'eligible':True}]
   main,other=ui_model.application_groups(apps,{})
-  self.assertEqual([a['id'] for a in main],['b','d','a']);self.assertEqual([a['id'] for a in other],['c'])
+  self.assertEqual([a['id'] for a in main],['a','b','d']);self.assertEqual([a['id'] for a in other],['c'])
   self.assertEqual(ui_model.actions_for(apps[0],{}),['resume','force-quit'])
 
 class SettingsDraftTest(unittest.TestCase):
