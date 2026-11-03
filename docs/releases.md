@@ -1,6 +1,6 @@
 # Releasing Memory Rescue
 
-Pull requests and pushes to `main` run the **Test, package and release** workflow on a disposable Ubuntu 24.04 amd64 runner. It checks versions, Rust, Python, isolated D-Bus/tray/GTK and GNOME integration, builds the Debian package, and tests install and purge. Artifacts are retained for 14 days. These runs do not publish releases. Version-tag pushes do not trigger publication.
+Pull requests and pushes to `main` run the **Test, package and release** workflow on a disposable Ubuntu 24.04 amd64 runner. Pushes containing only Markdown files or files under `docs/` skip the workflow; a push containing any other change runs it. Pull requests still run the checks, including documentation checks. The workflow checks versions, Rust, Python, isolated D-Bus/tray/GTK and GNOME integration, builds the Debian package, and tests install and purge. Artifacts are retained for 14 days. These runs do not publish releases. Version-tag pushes do not trigger publication. Manual release runs always rebuild and include the current documentation.
 
 ## Publish a version
 

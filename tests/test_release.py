@@ -2,6 +2,13 @@ import os,subprocess,tempfile,unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 class ReleaseTest(unittest.TestCase):
+ def test_push_skips_documentation_only_changes(self):
+  workflow=(ROOT/'.github/workflows/release.yml').read_text()
+  push=workflow.split('  push:\n',1)[1].split('  pull_request:',1)[0]
+  self.assertIn('    paths-ignore:\n',push)
+  self.assertIn("      - '**/*.md'",push)
+  self.assertIn("      - 'docs/**'",push)
+  self.assertNotIn('paths-ignore:',workflow.split('  pull_request:',1)[1].split('  workflow_dispatch:',1)[0])
  def test_publication_requires_manual_dispatch_on_main_after_package(self):
   workflow=(ROOT/'.github/workflows/release.yml').read_text()
   self.assertNotIn("tags: ['v*']",workflow)
