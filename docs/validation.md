@@ -36,7 +36,7 @@ The independent reviewer identified the first five issues; covering regressions 
 
 ## Remaining acceptance work
 
-- Ubuntu24.04 VM runtime, GNOME/X11, multiple simultaneous graphical users and non-GNOME desktops.
+- Multiple simultaneous graphical users and non-GNOME desktops. Sequential real GNOME Wayland sessions and logged-out-user restoration passed in an Ubuntu 24.04 VM; isolated GNOME 46 X11 tests also passed.
 - Deliberate pressure/OOM scenarios in a constrained VM: rapid allocations, full/absent swap, delayed freezing and ineffective reclaim.
 - Physical controller/UI crash-and-restart scenarios during actual pressure, logout/reboot activation, and independent recovery with a failed controller.
 - Actual GTK-native graceful quit behavior across application families and forced fallback against unresponsive apps.

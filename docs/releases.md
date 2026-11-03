@@ -1,6 +1,6 @@
 # Releasing Memory Rescue
 
-The private repository's **Test, package and release** workflow runs on main pushes, pull requests, manual dispatch and version-tag pushes. It uses Ubuntu 24.04 amd64; Rust is installed by mise, native dependencies by apt. No application services are installed on the runner: package lifecycle checks use an isolated dpkg root.
+The private repository's **Test, package and release** workflow runs on main pushes, pull requests, manual dispatch and version-tag pushes. It uses a disposable Ubuntu 24.04 amd64 runner; Rust is installed by mise, native dependencies by apt. Package checks use both an isolated dpkg root and a real install and purge on the disposable runner.
 
 Each run validates package versions, checks Rust formatting/Clippy/tests, runs Python and isolated D-Bus/tray/GTK tests, builds the Debian package and tests its install/purge. Build artifacts are retained for 14 days. Only successful version-tag runs publish a GitHub prerelease with:
 
