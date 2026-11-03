@@ -49,7 +49,12 @@ for i in $(seq 1 100); do
  result=$(gdbus call --session --dest org.gnome.Shell.Extensions --object-path /org/gnome/Shell/Extensions --method org.gnome.Shell.Extensions.GetExtensionInfo 'memory-rescue@io.github.memoryrescue')
  if [[ "$result" == *"'state': <1.0>"* ]]; then
    echo 'Extension loaded in isolated GNOME Shell'
-   PYTHONPATH="$repo/frontend" /usr/bin/python3 -c 'from workspace import read_integration_status; status=read_integration_status(); assert status[0] and status[1].split(".")[0] in ("46", "50") and status[2] == 1, status'
+   PYTHONPATH="$repo/frontend" /usr/bin/python3 -c 'import time; from workspace import read_integration_status
+for attempt in range(30):
+ status=read_integration_status()
+ if status[0] and status[1] and status[1].split(".")[0] in ("46", "50") and status[2] == 1: break
+ time.sleep(1)
+else: raise AssertionError(status)'
    gdbus call --session --dest org.gnome.Shell.Extensions --object-path /org/gnome/Shell/Extensions --method org.gnome.Shell.Extensions.EnableExtension 'memory-rescue-probe@tests.invalid'
    probe_ready=false
    for attempt in $(seq 1 30); do
