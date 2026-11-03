@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (planned for 0.1.5)
+## 0.1.5 — interface improvements
 
 - Reorganize the home screen around monitoring and recovery, with a separate settings screen and plain-language status.
 - Show compact application-scope rows, put tool-paused applications first, and make scope and swap details expandable.

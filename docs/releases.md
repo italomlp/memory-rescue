@@ -29,7 +29,7 @@ A failed unpublished run can be rerun in GitHub Actions. Publication refuses to 
 Download assets while authenticated to the private repository, then verify and install:
 
 ```sh
-version=0.1.4
+version=0.1.5
 gh release download "v$version" --repo italomlp/memory-rescue
 sha256sum --check SHA256SUMS
 sudo apt install "./memory-rescue_${version}_amd64.deb"
