@@ -4,7 +4,7 @@
 
 - Reorganize the home screen around monitoring and recovery, with a separate settings screen and plain-language status.
 - Show compact application-scope rows, put tool-paused applications first, and make scope and swap details expandable.
-- Mark the selected page clearly and disable non-recovery controls while mandatory recovery is active.
+- Mark the selected page clearly, highlight important messages in a labeled panel, and disable non-recovery controls while mandatory recovery is active.
 - Move diagnostics, log export and guarded uninstall to Settings. Keep controller and desktop-integration warnings visible.
 - Keep observation as the default and preserve existing recovery and intervention safeguards. KDE and other non-GNOME desktops remain unvalidated.
 

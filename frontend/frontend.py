@@ -29,12 +29,20 @@ class Rescue(Gtk.Application):
   header=Gtk.Box(spacing=10);title=Gtk.Label(label='Memory Rescue',xalign=0,hexpand=True);title.add_css_class('title-1');header.append(title)
   self.home_button=Gtk.ToggleButton(label='Home');self.home_button.connect('toggled',lambda button:button.get_active() and self.pages.set_visible_child_name('home'));header.append(self.home_button)
   self.settings_button=Gtk.ToggleButton(label='Settings');self.settings_button.set_group(self.home_button);self.settings_button.connect('toggled',lambda button:button.get_active() and self.pages.set_visible_child_name('settings'));header.append(self.settings_button);outer.append(header)
-  self.warning=Gtk.Label(xalign=0,wrap=True);self.warning.add_css_class('warning');self.warning.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.warning.set_visible(False);outer.append(self.warning)
-  self.message=Gtk.Label(xalign=0,wrap=True);self.message.add_css_class('warning');self.message.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.message.set_visible(False);outer.append(self.message)
+  self.notice_panel=Gtk.Frame();self.notice_panel.set_visible(False);outer.append(self.notice_panel)
+  notice=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6,margin_top=12,margin_bottom=12,margin_start=14,margin_end=14);self.notice_panel.set_child(notice)
+  notice_heading=Gtk.Box(spacing=8);notice.append(notice_heading)
+  notice_icon=Gtk.Image.new_from_icon_name('dialog-warning-symbolic');notice_icon.add_css_class('warning');notice_heading.append(notice_icon)
+  self.notice_title=Gtk.Label(label='Important information',xalign=0);self.notice_title.add_css_class('heading');notice_heading.append(self.notice_title)
+  self.warning=Gtk.Label(xalign=0,wrap=True);self.warning.set_visible(False);notice.append(self.warning)
+  self.message=Gtk.Label(xalign=0,wrap=True);self.message.set_visible(False);notice.append(self.message)
+  self.warning.connect('notify::label',self.update_notice);self.message.connect('notify::label',self.update_notice)
   self.pages=Gtk.Stack(vexpand=True);outer.append(self.pages)
   home=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_bottom=12)
   self.summary=Gtk.Label(label='Connecting to controller…',xalign=0,wrap=True);self.summary.add_css_class('heading');home.append(self.summary)
   panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,margin_top=6,margin_bottom=6);self.recovery_panel=panel
+  self.recovery_title=Gtk.Label(label='Memory recovery',xalign=0);self.recovery_title.add_css_class('heading');panel.append(self.recovery_title)
+  self.recovery_hint=Gtk.Label(label='This window can be hidden once the steps below are complete and memory is stable.',xalign=0,wrap=True);panel.append(self.recovery_hint)
   self.recovery=Gtk.Label(xalign=0,wrap=True);panel.append(self.recovery)
   self.stability=Gtk.ProgressBar();panel.append(self.stability);home.append(panel)
   self.list=Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
@@ -74,6 +82,10 @@ class Rescue(Gtk.Application):
    self.tray=Tray(self.window.present,self.request_quit,self.tray_available)
   except Exception as e:self.error('Tray unavailable: '+str(e))
   self.poll();GLib.timeout_add(1000,self.poll);self.poll_integration();GLib.timeout_add_seconds(10,self.poll_integration)
+ def update_notice(self,*_):
+  self.warning.set_visible(bool(self.warning.get_text()))
+  self.message.set_visible(bool(self.message.get_text()))
+  self.notice_panel.set_visible(bool(self.warning.get_text() or self.message.get_text()))
  def sync_navigation(self,*_):
   page=self.pages.get_visible_child_name()
   if page=='home':self.home_button.set_active(True)
@@ -187,6 +199,7 @@ class Rescue(Gtk.Application):
   estimate='Resume estimates cannot predict future allocations. Applications are resumed one at a time.'
   self.detail.set_text((f"Latest: {last['action']} — {last.get('detail','')}\n" if last else '')+f'Memory stalls: {pressure:.1f}%\n'+estimate)
   mandatory=bool(status.get('dialog_required') and status.get('can_close') is not True)
+  self.recovery_hint.set_visible(mandatory)
   self.settings_button.set_sensitive(not mandatory)
   if mandatory and not self.required:
    self.pages.set_visible_child_name('home');self.window.present()

@@ -82,3 +82,22 @@ class WindowLayoutTest(unittest.TestCase):
   row=self.app.rows['a']
   self.assertIs(row['details'].get_label_widget(), row['label'])
   self.assertIs(row['details'].get_parent(), row['buttons'].get_parent())
+
+ def test_important_message_panel_appears_and_clears(self):
+  self.app.message.set_text('')
+  self.app.warning.set_text('')
+  self.assertFalse(self.app.notice_panel.get_visible())
+  self.app.message.set_text('Resolve paused applications before hiding the window.')
+  self.assertTrue(self.app.notice_panel.get_visible())
+  self.assertEqual(self.app.notice_title.get_text(), 'Important information')
+  self.app.message.set_text('')
+  self.assertFalse(self.app.notice_panel.get_visible())
+  self.app.warning.set_text('Controller unavailable')
+  self.assertTrue(self.app.notice_panel.get_visible())
+
+ def test_recovery_explanation_has_a_clear_heading(self):
+  with patch.object(self.app, 'manage_extension'):
+   self.app.render({'mode':'observe', 'configured_mode':'observe', 'dialog_required':True, 'can_close':False, 'recovery':{'blockers':['headroom'], 'additional_available_bytes':1048576}})
+  self.assertTrue(self.app.recovery_panel.get_visible())
+  self.assertEqual(self.app.recovery_title.get_text(), 'Memory recovery')
+  self.assertIn('More available memory is needed', self.app.recovery.get_text())
