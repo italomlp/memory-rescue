@@ -71,3 +71,14 @@ class WindowLayoutTest(unittest.TestCase):
   with patch.object(self.app, 'confirm') as confirm:
    self.app.request_quit()
    confirm.assert_not_called()
+  status.update({'dialog_required':False,'can_close':True})
+  with patch.object(self.app, 'manage_extension'):
+   self.app.render(status)
+  self.assertTrue(self.app.settings_button.get_sensitive())
+  self.assertTrue(buttons.get_first_child().get_sensitive())
+
+ def test_scope_row_uses_inline_disclosure(self):
+  self.app.render_lists({'applications':[{'id':'a','label':'Editor','unit':'editor.scope','memory':1024,'eligible':True}]})
+  row=self.app.rows['a']
+  self.assertIs(row['details'].get_label_widget(), row['label'])
+  self.assertIs(row['details'].get_parent(), row['buttons'].get_parent())
