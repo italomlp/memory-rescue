@@ -41,3 +41,8 @@ class WindowLayoutTest(unittest.TestCase):
   self.assertFalse(row['details'].get_expanded())
   self.assertNotIn('scope', row['label'].get_text())
   self.assertIn('app-editor-a.scope', row['sub'].get_text())
+
+ def test_maintenance_is_in_collapsed_settings_details(self):
+  self.assertFalse(self.app.maintenance.get_expanded())
+  self.assertIsNotNone(self.app.maintenance.get_child())
+  self.assertEqual(self.app.pages.get_visible_child_name(), 'home')

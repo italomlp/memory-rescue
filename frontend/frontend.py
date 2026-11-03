@@ -54,11 +54,14 @@ class Rescue(Gtk.Application):
   self.settings_label=Gtk.Label(xalign=0,wrap=True);settings.append(self.settings_label)
   self.apply_button=Gtk.Button(label='Apply settings',halign=Gtk.Align.START);self.apply_button.connect('clicked',self.apply_mode);settings.append(self.apply_button)
   settings_scroll=Gtk.ScrolledWindow(vexpand=True);settings_scroll.set_child(settings);self.pages.add_named(settings_scroll,'settings')
-  self.integration_label=Gtk.Label(label='Checking workspace integration…',xalign=0,wrap=True);self.integration_label.add_css_class('dim-label');home.append(self.integration_label)
-  self.detail=Gtk.Label(xalign=0,wrap=True);self.detail.add_css_class('dim-label');home.append(self.detail)
-  bottom=Gtk.Box(spacing=10);export=Gtk.Button(label='Export logs');export.connect('clicked',self.export_logs);bottom.append(export)
-  uninstall=Gtk.Button(label='Uninstall Completely');uninstall.connect('clicked',self.uninstall);bottom.append(uninstall)
-  spacer=Gtk.Box(hexpand=True);bottom.append(spacer);self.close_button=Gtk.Button(label='Hide window');self.close_button.connect('clicked',lambda *_:self.close_request());bottom.append(self.close_button);outer.append(bottom)
+  self.integration_notice=Gtk.Label(xalign=0,wrap=True);self.integration_notice.add_css_class('dim-label');home.append(self.integration_notice)
+  self.maintenance=Gtk.Expander(label='Diagnostics and maintenance');settings.append(self.maintenance)
+  maintenance_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10,margin_top=8);self.maintenance.set_child(maintenance_box)
+  self.integration_label=Gtk.Label(label='Checking workspace integration…',xalign=0,wrap=True);self.integration_label.add_css_class('dim-label');maintenance_box.append(self.integration_label)
+  self.detail=Gtk.Label(xalign=0,wrap=True);self.detail.add_css_class('dim-label');maintenance_box.append(self.detail)
+  export=Gtk.Button(label='Export logs',halign=Gtk.Align.START);export.connect('clicked',self.export_logs);maintenance_box.append(export)
+  uninstall=Gtk.Button(label='Uninstall Completely',halign=Gtk.Align.START);uninstall.connect('clicked',self.uninstall);maintenance_box.append(uninstall)
+  bottom=Gtk.Box(spacing=10);spacer=Gtk.Box(hexpand=True);bottom.append(spacer);self.close_button=Gtk.Button(label='Hide window');self.close_button.connect('clicked',lambda *_:self.close_request());bottom.append(self.close_button);outer.append(bottom)
   try:
    from workspace import WorkspacePublisher
    self.workspace=WorkspacePublisher()
@@ -73,6 +76,7 @@ class Rescue(Gtk.Application):
   text=integration_message(*self.integration,self.connected)
   if self.integration_error:text+=' '+self.integration_error
   self.integration_label.set_text(text)
+  self.integration_notice.set_text(text if self.connected and (self.integration_error or self.integration[2] != 101) else '')
  def poll_integration(self):
   if self.integration_polling:return True
   self.integration_polling=True
