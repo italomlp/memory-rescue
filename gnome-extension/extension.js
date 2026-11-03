@@ -157,12 +157,19 @@ export default class MemoryRescueExtension extends Extension {
         };
         // The wrapper reads identity dynamically because a newly created window
         // can acquire its application id after window-created has fired.
+        const extension = this;
         record.wrapper = {
             get pid() { return window.get_pid(); },
             get applicationId() { return window.get_gtk_application_id() || window.get_wm_class(); },
-            get key() { return window.get_gtk_window_object_path?.() || null; },
+            get key() {
+                const key = window.get_gtk_window_object_path?.();
+                if (key) return key;
+                const parent = extension.windows.get(window.get_transient_for())?.wrapper;
+                return parent?.key ? `${parent.key}/transient_${window.get_stable_sequence()}` : null;
+            },
             get normal() { return window.get_window_type() === Meta.WindowType.NORMAL; },
             get transient() { return window.get_transient_for() !== null; },
+            get parent() { return extension.windows.get(window.get_transient_for())?.wrapper || null; },
             isSticky: () => window.is_on_all_workspaces(),
             stick: () => window.stick(),
             unstick: () => window.unstick(),

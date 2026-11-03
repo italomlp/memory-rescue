@@ -13,9 +13,14 @@ export class WorkspacePolicy {
     }
 
     eligible(window) {
-        return this.ownerPid !== null && window.pid === this.ownerPid &&
-            window.applicationId === 'io.github.memoryrescue.UI' &&
-            window.normal && !window.transient && (!this.ownership || !!window.key);
+        if (this.ownerPid === null || window.pid !== this.ownerPid || (this.ownership && !window.key))
+            return false;
+        if (window.transient) {
+            const parent = window.parent;
+            return !!parent && !parent.transient && parent.normal && parent.pid === this.ownerPid &&
+                parent.applicationId === 'io.github.memoryrescue.UI' && (!this.ownership || !!parent.key);
+        }
+        return window.applicationId === 'io.github.memoryrescue.UI' && window.normal;
     }
 
     track(window) {
