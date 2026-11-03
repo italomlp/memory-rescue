@@ -22,21 +22,21 @@ def installed_shell_version(bus):
     except (GLib.Error, OSError, ValueError, subprocess.SubprocessError):
         return None
 
-def integration_message(gnome, version, extension_state, connected):
+def integration_message(gnome, version, extension_state, connected, _=lambda text: text):
     if not connected:
-        return 'Workspace integration: controller disconnected; cross-workspace visibility is unconfirmed.'
+        return _('Workspace integration: controller disconnected; cross-workspace visibility is unconfirmed.')
     if not gnome or version and version.split('.')[0] not in ('46', '50'):
-        return 'Workspace integration: unsupported desktop or GNOME version.'
+        return _('Workspace integration: unsupported desktop or GNOME version.')
     if extension_state is None:
-        return 'Workspace integration unavailable; cross-workspace visibility is unconfirmed.'
+        return _('Workspace integration unavailable; cross-workspace visibility is unconfirmed.')
     if extension_state == 99:
-        return 'Workspace integration not discovered; activation may finish after the next login.'
+        return _('Workspace integration not discovered; activation may finish after the next login.')
     if extension_state in (2, 6):
-        return 'Workspace integration disabled; cross-workspace visibility is unavailable.'
+        return _('Workspace integration disabled; cross-workspace visibility is unavailable.')
     if extension_state == 101:
-        return 'Workspace integration active for the recovery window.'
+        return _('Workspace integration active for the recovery window.')
     if extension_state != 1:
-        return 'Workspace integration unavailable or starting; cross-workspace visibility is unconfirmed.'
+        return _('Workspace integration unavailable or starting; cross-workspace visibility is unconfirmed.')
     return 'GNOME extension loaded; cross-workspace visibility is not confirmed.'
 
 def read_integration_status():

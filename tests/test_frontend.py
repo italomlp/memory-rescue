@@ -19,3 +19,19 @@ class FrontendModelTest(unittest.TestCase):
  def test_memory_units_are_human_readable(self):
   self.assertEqual(format_bytes(1610612736),'1.5 GiB')
 if __name__=='__main__':unittest.main()
+
+class TranslationModelTest(unittest.TestCase):
+ def test_home_status_uses_supplied_translator(self):
+  from ui_model import home_status
+  self.assertEqual(home_status({'mode':'pause'},lambda text: 'translated:'+text),'translated:Automatic pause is enabled.')
+ def test_known_capability_diagnostic_is_translated_and_unknown_is_preserved(self):
+  from ui_model import status_warning
+  status={'capability_errors':['MVP supports Ubuntu 24.04 or later','external failure'], 'capability_diagnostics':[{'code':'unsupported_os','params':{}},{'code':None,'params':{}}]}
+  text=status_warning(status,True,lambda message: 'translated:'+message)
+  self.assertIn('translated:MVP supports Ubuntu 24.04 or later',text)
+  self.assertIn('external failure',text)
+ def test_notice_template_retains_external_details_across_languages(self):
+  from ui_model import TranslatableNotice
+  notice=TranslatableNotice()
+  notice.set('Settings were not saved: {error}', error='disk full')
+  self.assertEqual(notice.render(lambda key, **params: ('PT: '+key).format(**params)), 'PT: Settings were not saved: disk full')

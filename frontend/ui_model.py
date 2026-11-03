@@ -19,11 +19,11 @@ def may_dismiss(status):
 def may_quit(status):
     return status.get('paused_count') == 0 and status.get('pending') == []
 
-def tray_summary(status,connected):
-    if not connected:return 'Memory Rescue — controller unavailable'
-    mode={'observe':'Observation','pause':'Automatic pause','emergency':'Emergency enabled'}.get(status.get('mode'),'Connecting')
-    if status.get('suspended'):mode='Suspended (saved: '+status.get('configured_mode','observe')+')'
-    return f"Memory Rescue — {mode} · {status.get('paused_count',0)} paused"
+def tray_summary(status,connected,_=lambda text, **kw: text.format(**kw)):
+    if not connected:return _('Memory Rescue — controller unavailable')
+    mode=_( {'observe':'Observation','pause':'Automatic pause','emergency':'Emergency enabled'}.get(status.get('mode'),'Connecting'))
+    if status.get('suspended'):mode=_('Suspended (saved: {mode})', mode=status.get('configured_mode','observe'))
+    return _('Memory Rescue — {mode} · {count} paused', mode=mode, count=status.get('paused_count',0))
 
 
 def format_required(value):
@@ -36,24 +36,24 @@ def application_groups(apps,status):
     return ([a for a in ordered if a.get('owned') or actions_for(a,status)],
             [a for a in ordered if not a.get('owned') and not actions_for(a,status)])
 
-def recovery_text(status,connected):
+def recovery_text(status,connected,_=lambda text, **kw: text.format(**kw)):
     import math
-    if not connected:return 'Controller unavailable. Recovery cannot be confirmed; existing pauses may still need attention.',0.
+    if not connected:return _('Controller unavailable. Recovery cannot be confirmed; existing pauses may still need attention.'),0.
     r=status.get('recovery')
-    if not r:return 'Waiting for recovery measurements from the controller.',0.
+    if not r:return _('Waiting for recovery measurements from the controller.'),0.
     lines=[]
     if r.get('available_bytes') is not None and r.get('required_available_bytes') is not None:
-        lines.append(f"Available: {format_bytes(r['available_bytes'])}  ·  Memory needed: {format_required(r['required_available_bytes'])}")
+        lines.append(_('Available: {available}  ·  Memory needed: {required}', available=format_bytes(r['available_bytes']), required=format_required(r['required_available_bytes'])))
     blockers=r.get('blockers',[])
-    if 'measurement' in blockers:lines.append('Waiting for current memory and pressure measurements.')
-    if 'headroom' in blockers:lines.append(f"More available memory is needed: {format_required(r.get('additional_available_bytes'))} more.")
-    if 'paused' in blockers:lines.append(f"{r.get('paused_count',0)} {'application' if r.get('paused_count',0)==1 else 'applications'} paused. Resume or force-quit each one.")
-    if 'pending' in blockers:lines.append(f"{r.get('pending_count',0)} actions pending. Waiting for them to finish.")
-    if 'stalls' in blockers:lines.append('Memory stalls are still too high. The system is waiting too often for memory; waiting for recovery.')
+    if 'measurement' in blockers:lines.append(_('Waiting for current memory and pressure measurements.'))
+    if 'headroom' in blockers:lines.append(_('More available memory is needed: {amount} more.', amount=format_required(r.get('additional_available_bytes'))))
+    if 'paused' in blockers:lines.append(_('{count} application paused. Resume or force-quit it.' if r.get('paused_count',0)==1 else '{count} applications paused. Resume or force-quit each one.', count=r.get('paused_count',0)))
+    if 'pending' in blockers:lines.append(_('{count} actions pending. Waiting for them to finish.', count=r.get('pending_count',0)))
+    if 'stalls' in blockers:lines.append(_('Memory stalls are still too high. The system is waiting too often for memory; waiting for recovery.'))
     if 'stability' in blockers:
-        lines.append(f"Memory recovered. Checking stability: {math.ceil(r.get('stable_remaining_seconds') or 0)} seconds remaining.")
-    elif r.get('can_hide'):lines.append('Ready to hide. Monitoring continues in the tray.')
-    elif 'measurement' not in blockers:lines.append('After these conditions clear, memory must remain stable for 10 seconds.')
+        lines.append(_('Memory recovered. Checking stability: {count} seconds remaining.', count=math.ceil(r.get('stable_remaining_seconds') or 0)))
+    elif r.get('can_hide'):lines.append(_('Ready to hide. Monitoring continues in the tray.'))
+    elif 'measurement' not in blockers:lines.append(_('After these conditions clear, memory must remain stable for 10 seconds.'))
     return '\n'.join(lines),min(1.,max(0.,r.get('stable_for_seconds',0)/10))
 
 class SettingsDraft:
@@ -67,21 +67,37 @@ class SettingsDraft:
     def edit(self,mode):self.mode=mode
     def saved(self,mode):self.configured=self.mode=mode
 
-def home_status(status):
+def home_status(status,_=lambda text: text):
     if status.get('suspended'):
-        return 'Automatic intervention is suspended until Memory Rescue is reopened.'
-    return {'observe': 'Monitoring only. Memory Rescue will not act automatically.',
+        return _('Automatic intervention is suspended until Memory Rescue is reopened.')
+    return _({'observe': 'Monitoring only. Memory Rescue will not act automatically.',
             'pause': 'Automatic pause is enabled.',
-            'emergency': 'Automatic pause and emergency force-quit are enabled.'}.get(status.get('mode'), 'Waiting for monitoring status.')
+            'emergency': 'Automatic pause and emergency force-quit are enabled.'}.get(status.get('mode'), 'Waiting for monitoring status.'))
 
-def status_warning(status, connected):
+def status_warning(status, connected, _=lambda text: text):
     if not connected:
-        return 'Controller unavailable. Existing pauses may still need recovery.'
+        return _('Controller unavailable. Existing pauses may still need recovery.')
     warnings=[]
     if status.get('upgrading'):
-        warnings.append('Preparing for upgrade. Automatic intervention is disabled. Resolve paused applications and retry the upgrade, or cancel with memory-rescue cancel-uninstall.')
+        warnings.append(_('Preparing for upgrade. Automatic intervention is disabled. Resolve paused applications and retry the upgrade, or cancel with memory-rescue cancel-uninstall.'))
     elif status.get('uninstalling'):
-        warnings.append('Preparing for uninstall. Automatic intervention is disabled. Resolve paused applications and retry uninstall, or cancel with memory-rescue cancel-uninstall.')
+        warnings.append(_('Preparing for uninstall. Automatic intervention is disabled. Resolve paused applications and retry uninstall, or cancel with memory-rescue cancel-uninstall.'))
     if status.get('capability_errors'):
-        warnings.append('Automatic intervention is not available: ' + '; '.join(status['capability_errors']))
+        errors=[]
+        diagnostics=status.get('capability_diagnostics',[])
+        for index,error in enumerate(status['capability_errors']):
+            diagnostic=diagnostics[index] if index<len(diagnostics) and isinstance(diagnostics[index],dict) else {}
+            code=diagnostic.get('code');params=diagnostic.get('params') or {}
+            if code=='unsupported_os':error=_('MVP supports Ubuntu 24.04 or later')
+            elif code=='missing_interface' and isinstance(params.get('path'),str):error=_('Required interface missing: {path}').format(path=params['path'])
+            errors.append(error)
+        warnings.append(_('Automatic intervention is not available: ') + '; '.join(errors))
     return '\n'.join(warnings)
+
+class TranslatableNotice:
+    """Retain a message key and its raw parameters for later language changes."""
+    def __init__(self): self.key=None; self.params={}
+    def set(self,key,**params): self.key=key; self.params=params
+    def clear(self): self.key=None; self.params={}
+    def render(self,translate):
+        return translate(self.key,**self.params) if self.key is not None else None

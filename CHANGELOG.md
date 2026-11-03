@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 — language support
+
+- Add English and Brazilian Portuguese interface translations with a per-user language choice.
+- Follow the session language by default and apply language changes immediately.
+- Document how to add translations.
+
 ## 0.1.5 — interface improvements
 
 - Reorganize the home screen around monitoring and recovery, with a separate settings screen and plain-language status.

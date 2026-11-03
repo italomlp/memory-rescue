@@ -12,3 +12,5 @@ Memory Rescue is experimental. Read the [architecture](architecture.md), [decisi
 Use [Conventional Commits](https://www.conventionalcommits.org/) as the default for new commit messages and pull request titles, for example `docs: explain platform support` or `fix(controller): reject stale identity`. Use `feat`, `fix`, `docs`, `test`, `refactor`, `build`, or another appropriate type; mark breaking changes as described by the specification. Existing history is unchanged and no automated message enforcement is required.
 
 Releases use tags on `main`, not release branches. See [releases](releases.md).
+
+For interface translations and adding a language, see [translations](translations.md).

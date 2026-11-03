@@ -13,6 +13,8 @@ test -x "$root/usr/bin/memory-rescue-controller"
 test -f "$root/usr/share/dbus-1/system.d/io.github.memoryrescue.Controller.conf"
 test -f "$root/usr/share/gnome-shell/extensions/memory-rescue@io.github.memoryrescue/extension.js"
 test -f "$root/usr/share/doc/memory-rescue/docs/user-guide.md"
+test -f "$root/usr/lib/memory-rescue/locales/en.json"
+test -f "$root/usr/lib/memory-rescue/locales/pt_BR.json"
 /usr/bin/python3 - "$root/usr/share/doc/memory-rescue" <<'PY'
 import re, sys
 from pathlib import Path
