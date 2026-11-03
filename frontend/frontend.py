@@ -212,20 +212,24 @@ class Rescue(Gtk.Application):
  def render_row(self,app,status,target):
   ident=app['id'];r=self.rows.get(ident)
   if not r:
-   row=Gtk.ListBoxRow();row.memory=app.get('memory',0);row.ident=ident;box=Gtk.Box(spacing=16,margin_top=12,margin_bottom=12,margin_start=14,margin_end=14);row.set_child(box)
-   text=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4,hexpand=True);label=Gtk.Label(xalign=0);label.add_css_class('heading');sub=Gtk.Label(xalign=0,wrap=True);sub.add_css_class('dim-label');text.append(label);text.append(sub);box.append(text)
-   buttons=Gtk.Box(spacing=6);box.append(buttons);r={'row':row,'label':label,'sub':sub,'buttons':buttons,'actions':None};self.rows[ident]=r;target.append(row)
+   row=Gtk.ListBoxRow();row.memory=app.get('memory',0);row.ident=ident
+   content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6,margin_top=12,margin_bottom=12,margin_start=14,margin_end=14);row.set_child(content)
+   box=Gtk.Box(spacing=12);content.append(box)
+   label=Gtk.Label(xalign=0,wrap=True,hexpand=True);label.add_css_class('heading');box.append(label)
+   buttons=Gtk.Box(spacing=6);box.append(buttons)
+   details=Gtk.Expander(label='Details');sub=Gtk.Label(xalign=0,wrap=True,selectable=True);sub.add_css_class('dim-label');details.set_child(sub);content.append(details)
+   r={'row':row,'label':label,'sub':sub,'details':details,'buttons':buttons,'actions':None};self.rows[ident]=r;target.append(row)
   row=r['row'];row.memory=app.get('memory',0);row.ident=ident
   if row.get_parent()!=target:
    row.get_parent().remove(row);target.append(row)
   state='Paused' if app.get('frozen') else 'Pausing' if app.get('owned') else 'Running'
-  r['label'].set_text(f"{app['label']}  ·  {format_bytes(app.get('memory'))} RAM  ·  {format_bytes(app.get('swap'))} swap  ·  {state}")
+  r['label'].set_text(f"{app['label']}  ·  {format_bytes(app.get('memory'))} memory  ·  {state}")
   reason=app.get('reason') or ('No supported actions for this group' if not actions_for(app,status) else '')
   extra=(' — '+reason if reason else '')
   if app.get('owned'):
    projected=max(0,(status.get('sample') or {}).get('available',0)-app.get('swap',0))
    extra+=f' — If all swapped pages return: ~{format_bytes(projected)} headroom; new allocations excluded.'
-  r['sub'].set_text(app['unit']+extra)
+  r['sub'].set_text(f"Scope: {app['unit']}\nSwap: {format_bytes(app.get('swap'))}"+extra)
   actions=actions_for(app,status)
   if actions!=r['actions']:
    while r['buttons'].get_first_child():r['buttons'].remove(r['buttons'].get_first_child())

@@ -19,6 +19,7 @@ class WindowLayoutTest(unittest.TestCase):
   Gtk.init_check()
   if not Gdk.Display.get_default(): self.skipTest('GTK display unavailable')
   self.app = frontend.Rescue()
+  self.app.set_application_id("io.github.memoryrescue.Test" + self._testMethodName)
   self.app.register(None)
   with patch.object(self.app, 'poll'), patch.object(self.app, 'poll_integration'), patch('gi.repository.GLib.timeout_add'), patch('gi.repository.GLib.timeout_add_seconds'), patch.dict(sys.modules, {'tray': None, 'workspace': None}):
    self.app.activate_ui()
@@ -31,3 +32,12 @@ class WindowLayoutTest(unittest.TestCase):
   with patch.object(self.app, 'manage_extension'):
    self.app.render({'mode':'observe', 'configured_mode':'observe', 'dialog_required':True, 'can_close':False})
   self.assertEqual(self.app.pages.get_visible_child_name(), 'home')
+
+ def test_application_details_are_collapsed_and_scopes_remain_separate(self):
+  status={'applications':[{'id':'a','label':'Editor','unit':'app-editor-a.scope','memory':1024,'swap':2048,'eligible':True}, {'id':'b','label':'Editor','unit':'app-editor-b.scope','memory':512,'eligible':True}]}
+  self.app.render_lists(status)
+  self.assertEqual(len(self.app.rows), 2)
+  row=self.app.rows['a']
+  self.assertFalse(row['details'].get_expanded())
+  self.assertNotIn('scope', row['label'].get_text())
+  self.assertIn('app-editor-a.scope', row['sub'].get_text())
