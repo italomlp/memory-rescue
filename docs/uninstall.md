@@ -17,3 +17,5 @@ To restore the current account's extension settings without opening the window, 
 If an upgrade stops because extension setup was interrupted, run `memory-rescue cancel-uninstall`, reopen Memory Rescue in the affected account, and retry the upgrade after setup completes.
 
 The package removes its services, startup entry, authorization policy, extension files, executables and manifest, and deletes its root-owned settings/state/bounded logs. It restores the extension-list membership it changed for each recorded user. It stops running UI services before removing files. The uninstall transaction runs in an independent transient system service so stopping the UI cannot kill the package manager. Ordinary system journal/package-manager history and user-exported logs remain; existing memory configuration, shared libraries and build tools are untouched. Unexpected files in the owned state directory stop cleanup for inspection, rather than deleting unknown content.
+
+The per-user language preference is kept in the user configuration directory after package removal. Delete the Memory Rescue user configuration directory manually if you also want to remove that preference.

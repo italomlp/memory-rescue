@@ -1,5 +1,7 @@
 # Using Memory Rescue
 
+Choose **System**, **English**, or **Português (Brasil)** under Settings → Language. System follows the session language, using Brazilian Portuguese for Portuguese locales and English for unsupported languages. The choice applies immediately and is saved separately for each user; it does not change intervention settings.
+
 ## Tray, closing and quitting
 
 During mandatory recovery, the bundled GNOME Shell extension keeps the recovery window on all workspaces and restores it if minimized. Once the window can be hidden, it returns to normal workspace behavior. The status line reports when the extension is unavailable or still waiting for GNOME to discover it. After a first installation, discovery may require signing out and in; the package does not restart the desktop. Automatic setup currently supports GNOME 46 and 50 with an existing, unredirected default user dconf database. Other profiles retain ordinary window behavior.
