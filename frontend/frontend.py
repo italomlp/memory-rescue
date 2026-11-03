@@ -55,7 +55,7 @@ class Rescue(Gtk.Application):
   self.settings_label=Gtk.Label(xalign=0,wrap=True);settings.append(self.settings_label)
   self.apply_button=Gtk.Button(label='Apply settings',halign=Gtk.Align.START);self.apply_button.connect('clicked',self.apply_mode);settings.append(self.apply_button)
   settings_scroll=Gtk.ScrolledWindow(vexpand=True);settings_scroll.set_child(settings);self.pages.add_named(settings_scroll,'settings')
-  self.integration_notice=Gtk.Label(xalign=0,wrap=True);self.integration_notice.add_css_class('dim-label');self.integration_notice.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.integration_notice.set_visible(False);home.append(self.integration_notice)
+  self.integration_notice=Gtk.Label(xalign=0,wrap=True);self.integration_notice.add_css_class('dim-label');self.integration_notice.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.integration_notice.set_visible(False);home.insert_child_after(self.integration_notice,self.summary)
   self.maintenance=Gtk.Expander(label='Diagnostics and maintenance');settings.append(self.maintenance)
   maintenance_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10,margin_top=8);self.maintenance.set_child(maintenance_box)
   self.integration_label=Gtk.Label(label='Checking workspace integration…',xalign=0,wrap=True);self.integration_label.add_css_class('dim-label');maintenance_box.append(self.integration_label)

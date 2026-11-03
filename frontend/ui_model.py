@@ -77,10 +77,11 @@ def home_status(status):
 def status_warning(status, connected):
     if not connected:
         return 'Controller unavailable. Existing pauses may still need recovery.'
-    if status.get('capability_errors'):
-        return 'Automatic intervention is not available: ' + '; '.join(status['capability_errors'])
+    warnings=[]
     if status.get('upgrading'):
-        return 'Preparing for upgrade. Automatic intervention is disabled. Resolve paused applications and retry the upgrade, or cancel using the recovery command.'
-    if status.get('uninstalling'):
-        return 'Preparing for uninstall. Automatic intervention is disabled. Resolve paused applications and retry uninstall, or cancel using the recovery command.'
-    return ''
+        warnings.append('Preparing for upgrade. Automatic intervention is disabled. Resolve paused applications and retry the upgrade, or cancel with memory-rescue cancel-uninstall.')
+    elif status.get('uninstalling'):
+        warnings.append('Preparing for uninstall. Automatic intervention is disabled. Resolve paused applications and retry uninstall, or cancel with memory-rescue cancel-uninstall.')
+    if status.get('capability_errors'):
+        warnings.append('Automatic intervention is not available: ' + '; '.join(status['capability_errors']))
+    return '\n'.join(warnings)

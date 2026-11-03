@@ -42,3 +42,10 @@ class RecoveryCopyTest(unittest.TestCase):
   self.assertIn('More available memory is needed', text)
   self.assertIn('Resume or force-quit', text)
   self.assertNotIn('headroom', text.lower())
+
+class WarningPriorityTest(unittest.TestCase):
+ def test_capability_failure_does_not_hide_uninstall_state_or_cancel_command(self):
+  warning=ui_model.status_warning({'capability_errors':['missing feature'],'uninstalling':True},True)
+  self.assertIn('missing feature', warning)
+  self.assertIn('uninstall', warning.lower())
+  self.assertIn('memory-rescue cancel-uninstall', warning)
