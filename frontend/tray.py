@@ -34,9 +34,10 @@ MENU_XML='''<node><interface name="com.canonical.dbusmenu">
 </interface></node>'''
 
 class Tray:
- def __init__(self,open_window,quit_app,availability=lambda available:None):
+ def __init__(self,open_window,quit_app,availability=lambda available:None, translator=None):
+  self._=translator or (lambda text, **kw: text.format(**kw));self.status={};self.connected=False
   self.open_window=open_window;self.quit_app=quit_app;self.availability=availability
-  self.summary=tray_summary({},False);self.attention=False;self.revision=1;self.available=False
+  self.summary=tray_summary({},False,self._);self.attention=False;self.revision=1;self.available=False
   self.connection=Gio.bus_get_sync(Gio.BusType.SESSION,None)
   self.registrations=[]
   for path,xml in [('/StatusNotifierItem',ITEM_XML),('/MenuBar',MENU_XML)]:
@@ -51,20 +52,26 @@ class Tray:
   self.availability(self.available)
  def vanished(self,*_):self.available=False;self.availability(False)
  def update(self,status,connected=True):
-  summary=tray_summary(status,connected);attention=not connected or bool(status.get('paused_count')) or status.get('severity') in ('pressure','emergency')
+  self.status=status;self.connected=connected
+  summary=tray_summary(status,connected,self._);attention=not connected or bool(status.get('paused_count')) or status.get('severity') in ('pressure','emergency')
   if (summary,attention)==(self.summary,self.attention):return
   self.summary=summary;self.attention=attention;self.revision+=1
   for signal,args in [('NewTitle',None),('NewToolTip',None),('NewIcon',None),('NewStatus',GLib.Variant('(s)',('NeedsAttention' if attention else 'Active',)))]:
    self.connection.emit_signal(None,'/StatusNotifierItem','org.kde.StatusNotifierItem',signal,args)
   self.connection.emit_signal(None,'/MenuBar','com.canonical.dbusmenu','LayoutUpdated',GLib.Variant('(ui)',(self.revision,0)))
+ def language_changed(self):
+  self.summary=tray_summary(self.status,self.connected,self._);self.revision+=1
+  self.connection.emit_signal(None,'/StatusNotifierItem','org.kde.StatusNotifierItem','NewTitle',None)
+  self.connection.emit_signal(None,'/StatusNotifierItem','org.kde.StatusNotifierItem','NewToolTip',None)
+  self.connection.emit_signal(None,'/MenuBar','com.canonical.dbusmenu','LayoutUpdated',GLib.Variant('(ui)',(self.revision,0)))
  def property(self,connection,sender,path,interface,name):
   if interface=='org.kde.StatusNotifierItem':
-   values={'Category':('s','SystemServices'),'Id':('s','memory-rescue'),'Title':('s',self.summary),'Status':('s','NeedsAttention' if self.attention else 'Active'),'IconName':('s','dialog-warning-symbolic' if self.attention else 'utilities-system-monitor-symbolic'),'AttentionIconName':('s','dialog-warning-symbolic'),'IconPixmap':('a(iiay)',[]),'ToolTip':('(sa(iiay)ss)',('utilities-system-monitor-symbolic',[],self.summary,'Open Memory Rescue to inspect or recover applications.')),'ItemIsMenu':('b',False),'Menu':('o','/MenuBar')}
+   values={'Category':('s','SystemServices'),'Id':('s','memory-rescue'),'Title':('s',self.summary),'Status':('s','NeedsAttention' if self.attention else 'Active'),'IconName':('s','dialog-warning-symbolic' if self.attention else 'utilities-system-monitor-symbolic'),'AttentionIconName':('s','dialog-warning-symbolic'),'IconPixmap':('a(iiay)',[]),'ToolTip':('(sa(iiay)ss)',('utilities-system-monitor-symbolic',[],self.summary,self._('Open Memory Rescue to inspect or recover applications.'))),'ItemIsMenu':('b',False),'Menu':('o','/MenuBar')}
   else:values={'Version':('u',3),'TextDirection':('s','ltr'),'Status':('s','normal'),'IconThemePath':('as',[])}
   if name not in values:return None
   kind,value=values[name];return GLib.Variant(kind,value)
  def entries(self):
-  return {0:{'children-display':GLib.Variant('s','submenu')},1:{'label':GLib.Variant('s',self.summary),'enabled':GLib.Variant('b',False)},2:{'label':GLib.Variant('s','Open Memory Rescue')},4:{'type':GLib.Variant('s','separator')},5:{'label':GLib.Variant('s','Quit Memory Rescue')}}
+  return {0:{'children-display':GLib.Variant('s','submenu')},1:{'label':GLib.Variant('s',self.summary),'enabled':GLib.Variant('b',False)},2:{'label':GLib.Variant('s',self._('Open Memory Rescue'))},4:{'type':GLib.Variant('s','separator')},5:{'label':GLib.Variant('s',self._('Quit Memory Rescue'))}}
  def layout(self,ident,depth,names):
   props=self.entries()[ident]
   if names:props={k:v for k,v in props.items() if k in names}

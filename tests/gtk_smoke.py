@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Offline GTK integration: real widgets, no privileged controller or host pressure."""
-import sys,types,copy,threading
+import sys,types,copy,threading,os,tempfile
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'frontend'))
 def forbidden(*args,**kwargs):raise RuntimeError('Offline GTK test: controller calls disabled')
@@ -26,7 +26,7 @@ class Smoke(Rescue):
  def check(self):
   try:
    assert 'workspace' in self.integration_label.get_text().lower()
-   self.integration_error='test failure';self.update_integration();assert 'test failure' in self.integration_label.get_text();self.integration_error='';self.update_integration()
+   self.integration_notice_message.set('Workspace integration {operation} failed: {error}',operation='setup',error='test failure');self.update_integration();assert 'test failure' in self.integration_label.get_text();self.integration_notice_message.clear();self.update_integration()
    recovered=copy.deepcopy(self.fixture);recovered['can_close']=True;recovered['recovery']=summary();self.render(recovered)
    assert not self.required
    self.window.set_visible(False);self.render(copy.deepcopy(self.fixture))
@@ -52,6 +52,23 @@ class Smoke(Rescue):
    # Polling does not overwrite edited controls; success/failure feedback is explicit.
    self.auto.set_active(False);assert self.settings.dirty
    self.render(copy.deepcopy(self.fixture));assert not self.auto.get_active() and 'Unsaved changes' in self.settings_label.get_text()
+   # Language changes are independent of recovery and the unsaved policy draft.
+   self.settings_failed('disk full')
+   self.integration_notice_message.set('Workspace integration {operation} failed: {error}',operation='setup',error='external detail')
+   self.update_integration()
+   self.polling=True
+   self.language_select.set_selected(2)
+   assert self.polling, 'language refresh cleared an active poll'
+   self.polling=False
+   assert 'disk full' in self.message.get_text() and 'Settings were not saved' not in self.message.get_text()
+   assert 'external detail' in self.integration_label.get_text() and 'Workspace integration setup failed' not in self.integration_label.get_text()
+   assert self.translator.language=='pt_BR' and self.settings.dirty and not self.auto.get_active()
+   assert self.required and not self.close_button.get_sensitive()
+   assert self.home_button.get_label()=='Início'
+   assert self.rows['preview:1']['buttons'].get_first_child().get_label()=='Retomar'
+   if self.tray:assert self.tray.entries()[2]['label'].unpack()!='Open Memory Rescue'
+   self.language_select.set_selected(1)
+   assert self.home_button.get_label()=='Home' and self.settings.dirty and self.required
    self.settings_failed('disk full');assert self.settings.dirty and 'not saved' in self.message.get_text()
    # Display the controller's countdown rather than inventing a client timer.
    self.fixture['paused_count']=0;self.fixture['recovery']=summary(0,['stability'],7);self.fixture['can_close']=False
@@ -93,6 +110,7 @@ class Smoke(Rescue):
   except BaseException:
    import traceback;traceback.print_exc();self.failed=True
   self.quit();return False
+temporary_config=tempfile.TemporaryDirectory();os.environ['XDG_CONFIG_HOME']=temporary_config.name
 app=Smoke();app.failed=False
 result=app.run([sys.argv[0],'--show'])
 raise SystemExit(1 if app.failed else result)
