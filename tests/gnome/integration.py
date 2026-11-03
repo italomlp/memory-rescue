@@ -124,7 +124,13 @@ try:
         wait('recovery extension restarts', lambda: enable('memory-rescue@io.github.memoryrescue'))
         wait('test probe restarts', lambda: enable('memory-rescue-probe@tests.invalid'))
         wait('recovery window after Shell crash', lambda: inspect('Recovery test'))
-        wait('extension reconnects after Shell crash', lambda: readiness() == 'active')
+        try:
+            wait('extension reconnects after Shell crash', lambda: readiness() == 'active')
+        except AssertionError:
+            print('Restart diagnostics:', call('org.gnome.Shell', '/test/memoryrescue/Shell',
+                'test.memoryrescue.Shell', 'Diagnose', reply='(s)')[0], flush=True)
+            print('Restarted window:', inspect('Recovery test'), flush=True)
+            raise
         state('normal')
         wait('Shell crash ownership is restored', lambda: not inspect('Recovery test')['sticky'])
         print('Isolated native X11 Shell crash recovery passed')

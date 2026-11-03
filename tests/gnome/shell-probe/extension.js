@@ -6,6 +6,7 @@ const xml = `<node><interface name="test.memoryrescue.Shell">
   <method name="Inspect"><arg type="s" direction="in"/><arg type="s" direction="out"/></method>
   <method name="Act"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
   <method name="ReplacePolicy"><arg type="b" direction="out"/></method>
+  <method name="Diagnose"><arg type="s" direction="out"/></method>
 </interface></node>`;
 export default class Probe extends Extension {
     enable() {
@@ -13,6 +14,12 @@ export default class Probe extends Extension {
         this.object.export(Gio.DBus.session, '/test/memoryrescue/Shell');
     }
     disable() { this.object.unexport(); }
+    Diagnose() {
+        const extension = Main.extensionManager.lookup('memory-rescue@io.github.memoryrescue')?.stateObj;
+        const policy = extension?.policy;
+        return JSON.stringify({state: policy?.state, ownerPid: policy?.ownerPid,
+            windows: [...(extension?.windows?.values() ?? [])].map(({wrapper: w}) => ({pid: w.pid, app: w.applicationId, key: w.key, normal: w.normal, transient: w.transient, eligible: policy?.eligible(w)}))});
+    }
     ReplacePolicy() {
         const extension = Main.extensionManager.lookup('memory-rescue@io.github.memoryrescue')?.stateObj;
         if (!extension?.policy) return false;
