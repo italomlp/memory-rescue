@@ -134,21 +134,69 @@ fn prepare(dir: &Path, removing: bool) -> Result<()> {
             &(),
         )?;
     } else if dir.exists() {
-        let mut store = Store::open(dir)?;
-        platform::removal_check(&store.saved.paused.values().cloned().collect::<Vec<_>>())?;
-        if removing {
-            store
-                .saved
-                .extension_records
-                .retain(|_, r| r.inflight || r.changed_enabled || r.changed_disabled);
-            store.save()?;
-        }
-        if store.saved.extension_records.values().any(|r| r.inflight) {
-            bail!("GNOME extension setup is in progress; sign in and retry the package operation")
-        }
-        if removing && !store.saved.extension_records.is_empty() {
-            bail!("GNOME extension settings require restoration for UIDs {:?}; sign in to those accounts and retry removal", store.saved.extension_records.keys().collect::<Vec<_>>())
-        }
+        prepare_offline(dir, removing)?;
     }
     Ok(())
+}
+
+fn prepare_offline(dir: &Path, removing: bool) -> Result<()> {
+    let mut store = Store::open(dir)?;
+    store.saved.uninstalling = true;
+    store.saved.upgrading = !removing;
+    if removing {
+        store
+            .saved
+            .extension_records
+            .retain(|_, r| r.inflight || r.changed_enabled || r.changed_disabled);
+    }
+    store.save()?;
+    platform::removal_check(&store.saved.paused.values().cloned().collect::<Vec<_>>())?;
+    if store.saved.extension_records.values().any(|r| r.inflight) {
+        bail!("GNOME extension setup is in progress; sign in and retry the package operation")
+    }
+    if removing && !store.saved.extension_records.is_empty() {
+        bail!("GNOME extension settings require restoration for UIDs {:?}; sign in to those accounts and retry removal", store.saved.extension_records.keys().collect::<Vec<_>>())
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use memory_rescue::store::ExtensionRecord;
+
+    #[test]
+    fn offline_removal_failure_enables_recovery_for_unrestored_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        store.saved.extension_records.insert(
+            1000,
+            ExtensionRecord {
+                uid: 1000,
+                username: "test".into(),
+                home: "/home/test".into(),
+                config_home: "/home/test/.config".into(),
+                profile: "user".into(),
+                enabled: false,
+                disabled: false,
+                changed_enabled: true,
+                changed_disabled: false,
+                db_dir_dev: 1,
+                db_dir_ino: 2,
+                owner_pid: 0,
+                owner_start: 0,
+                inflight: false,
+                abort_allowed: false,
+            },
+        );
+        store.save().unwrap();
+        assert!(prepare_offline(dir.path(), true).is_err());
+        let saved = Store::open(dir.path()).unwrap().saved;
+        assert!(
+            saved.uninstalling,
+            "removal failure must enable settings recovery"
+        );
+        assert!(!saved.upgrading);
+        assert!(saved.extension_records.contains_key(&1000));
+    }
 }
