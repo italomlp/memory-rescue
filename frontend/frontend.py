@@ -7,6 +7,7 @@ from gi.repository import Gtk,Gio,GLib
 from ui_model import format_bytes,actions_for,may_dismiss,may_quit,recovery_text,application_groups,SettingsDraft,home_status,status_warning
 import client
 LABELS={'pause':'Pause','resume':'Resume','quit':'Quit','force-quit':'Force Quit'}
+MODE_LABELS={'observe':'Monitoring only','pause':'Automatic pause','emergency':'Emergency force-quit'}
 class Rescue(Gtk.Application):
  def __init__(self):
   super().__init__(application_id='io.github.memoryrescue.UI',flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
@@ -28,8 +29,8 @@ class Rescue(Gtk.Application):
   header=Gtk.Box(spacing=10);title=Gtk.Label(label='Memory Rescue',xalign=0,hexpand=True);title.add_css_class('title-1');header.append(title)
   self.home_button=Gtk.Button(label='Home');self.home_button.connect('clicked',lambda *_:self.pages.set_visible_child_name('home'));header.append(self.home_button)
   self.settings_button=Gtk.Button(label='Settings');self.settings_button.connect('clicked',lambda *_:self.pages.set_visible_child_name('settings'));header.append(self.settings_button);outer.append(header)
-  self.warning=Gtk.Label(xalign=0,wrap=True);self.warning.add_css_class('warning');outer.append(self.warning)
-  self.message=Gtk.Label(xalign=0,wrap=True);self.message.add_css_class('warning');outer.append(self.message)
+  self.warning=Gtk.Label(xalign=0,wrap=True);self.warning.add_css_class('warning');self.warning.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.warning.set_visible(False);outer.append(self.warning)
+  self.message=Gtk.Label(xalign=0,wrap=True);self.message.add_css_class('warning');self.message.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.message.set_visible(False);outer.append(self.message)
   self.pages=Gtk.Stack(vexpand=True);outer.append(self.pages)
   home=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_bottom=12)
   self.summary=Gtk.Label(label='Connecting to controller…',xalign=0,wrap=True);self.summary.add_css_class('heading');home.append(self.summary)
@@ -54,7 +55,7 @@ class Rescue(Gtk.Application):
   self.settings_label=Gtk.Label(xalign=0,wrap=True);settings.append(self.settings_label)
   self.apply_button=Gtk.Button(label='Apply settings',halign=Gtk.Align.START);self.apply_button.connect('clicked',self.apply_mode);settings.append(self.apply_button)
   settings_scroll=Gtk.ScrolledWindow(vexpand=True);settings_scroll.set_child(settings);self.pages.add_named(settings_scroll,'settings')
-  self.integration_notice=Gtk.Label(xalign=0,wrap=True);self.integration_notice.add_css_class('dim-label');home.append(self.integration_notice)
+  self.integration_notice=Gtk.Label(xalign=0,wrap=True);self.integration_notice.add_css_class('dim-label');self.integration_notice.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.integration_notice.set_visible(False);home.append(self.integration_notice)
   self.maintenance=Gtk.Expander(label='Diagnostics and maintenance');settings.append(self.maintenance)
   maintenance_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10,margin_top=8);self.maintenance.set_child(maintenance_box)
   self.integration_label=Gtk.Label(label='Checking workspace integration…',xalign=0,wrap=True);self.integration_label.add_css_class('dim-label');maintenance_box.append(self.integration_label)
@@ -266,9 +267,9 @@ class Rescue(Gtk.Application):
   self.settings.edit(mode);self.update_settings_label()
  def update_settings_label(self):
   saved=self.settings.configured or 'observe';effective=self.snapshot.get('effective_mode',self.snapshot.get('mode','observe'))
-  state='Suspended until reopened' if self.snapshot.get('suspended') else f'Active: {effective}'
+  state='Suspended until reopened' if self.snapshot.get('suspended') else f'Active: {MODE_LABELS.get(effective, effective)}'
   prefix='Saving…' if self.applying else 'Unsaved changes' if self.settings.dirty else 'Saved for future sessions'
-  self.settings_label.set_text(f'{prefix} · Saved mode: {saved} · {state}')
+  self.settings_label.set_text(f'{prefix} · Saved: {MODE_LABELS.get(saved, saved)} · {state}')
   self.apply_button.set_sensitive(self.connected and not self.applying and (self.settings.dirty or bool(self.snapshot.get('suspended'))))
  def apply_mode(self,*_):
   if self.applying or self.quitting:return

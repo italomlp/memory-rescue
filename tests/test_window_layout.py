@@ -46,3 +46,9 @@ class WindowLayoutTest(unittest.TestCase):
   self.assertFalse(self.app.maintenance.get_expanded())
   self.assertIsNotNone(self.app.maintenance.get_child())
   self.assertEqual(self.app.pages.get_visible_child_name(), 'home')
+
+ def test_empty_warnings_do_not_leave_blank_space(self):
+  with patch.object(self.app, 'manage_extension'):
+   self.app.render({'mode':'observe', 'configured_mode':'observe', 'can_close':True})
+  self.assertFalse(self.app.warning.get_visible())
+  self.assertIn('Monitoring only', self.app.settings_label.get_text())
