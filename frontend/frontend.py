@@ -4,9 +4,10 @@ os.environ['PYTHONDONTWRITEBYTECODE']='1'
 import gi
 gi.require_version('Gtk','4.0')
 from gi.repository import Gtk,Gio,GLib
-from ui_model import format_bytes,actions_for,may_dismiss,may_quit,recovery_text,application_groups,SettingsDraft
+from ui_model import format_bytes,actions_for,may_dismiss,may_quit,recovery_text,application_groups,SettingsDraft,home_status,status_warning
 import client
 LABELS={'pause':'Pause','resume':'Resume','quit':'Quit','force-quit':'Force Quit'}
+MODE_LABELS={'observe':'Monitoring only','pause':'Automatic pause','emergency':'Emergency force-quit'}
 class Rescue(Gtk.Application):
  def __init__(self):
   super().__init__(application_id='io.github.memoryrescue.UI',flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
@@ -24,32 +25,56 @@ class Rescue(Gtk.Application):
   self.hold()
   self.window=Gtk.ApplicationWindow(application=self,title='Memory Rescue')
   self.window.set_default_size(950,700);self.window.connect('close-request',self.close_request)
-  outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=14,margin_top=20,margin_bottom=20,margin_start=24,margin_end=24);self.window.set_child(outer)
-  title=Gtk.Label(label='Memory Rescue',xalign=0);title.add_css_class('title-1');outer.append(title)
-  self.summary=Gtk.Label(label='Connecting to controller…',xalign=0,wrap=True);outer.append(self.summary)
-  self.integration_label=Gtk.Label(label='Checking workspace integration…',xalign=0,wrap=True);self.integration_label.add_css_class('dim-label');outer.append(self.integration_label)
-  panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,margin_top=6,margin_bottom=6)
-  self.recovery=Gtk.Label(xalign=0,wrap=True);self.recovery.add_css_class('heading');panel.append(self.recovery)
-  self.stability=Gtk.ProgressBar();panel.append(self.stability);outer.append(panel)
-  self.message=Gtk.Label(xalign=0,wrap=True);self.message.add_css_class('warning');outer.append(self.message)
-  controls=Gtk.Box(spacing=12);self.auto=Gtk.CheckButton(label='Automatically pause applications');self.emergency=Gtk.CheckButton(label='Allow emergency force-quit (up to two apps)');self.auto.connect('toggled',lambda *_:self.emergency.set_sensitive(self.auto.get_active()));controls.append(self.auto);controls.append(self.emergency)
-  self.apply_button=Gtk.Button(label='Apply');self.apply_button.connect('clicked',self.apply_mode);controls.append(self.apply_button);outer.append(controls)
-  self.auto.connect('toggled',self.settings_changed);self.emergency.connect('toggled',self.settings_changed)
-  self.settings_label=Gtk.Label(xalign=0,wrap=True);outer.append(self.settings_label)
-  helptext=Gtk.Label(label='Pausing stops activity but retains RAM. Reclamation is best-effort. All eligible applications use the same policy.',xalign=0,wrap=True);helptext.add_css_class('dim-label');outer.append(helptext)
-  self.list=Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE);self.list.add_css_class('boxed-list')
+  outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_top=16,margin_bottom=16,margin_start=20,margin_end=20);self.window.set_child(outer)
+  header=Gtk.Box(spacing=10);title=Gtk.Label(label='Memory Rescue',xalign=0,hexpand=True);title.add_css_class('title-1');header.append(title)
+  self.home_button=Gtk.ToggleButton(label='Home');self.home_button.connect('toggled',lambda button:button.get_active() and self.pages.set_visible_child_name('home'));header.append(self.home_button)
+  self.settings_button=Gtk.ToggleButton(label='Settings');self.settings_button.set_group(self.home_button);self.settings_button.connect('toggled',lambda button:button.get_active() and self.pages.set_visible_child_name('settings'));header.append(self.settings_button);outer.append(header)
+  notice_style=Gtk.CssProvider();notice_style.load_from_data(b'frame.important-notice { background-color: rgba(220, 148, 26, 0.20); border: 1px solid rgb(204, 133, 13); border-left: 6px solid rgb(242, 178, 48); border-radius: 8px; } frame.important-notice > border { border: none; }')
+  Gtk.StyleContext.add_provider_for_display(self.window.get_display(),notice_style,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+  self.notice_panel=Gtk.Frame();self.notice_panel.add_css_class('important-notice');self.notice_panel.set_visible(False);outer.append(self.notice_panel)
+  notice=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6,margin_top=12,margin_bottom=12,margin_start=14,margin_end=14);self.notice_panel.set_child(notice)
+  notice_heading=Gtk.Box(spacing=8);notice.append(notice_heading)
+  notice_icon=Gtk.Image.new_from_icon_name('dialog-warning-symbolic');notice_icon.add_css_class('warning');notice_heading.append(notice_icon)
+  self.notice_title=Gtk.Label(label='Important information',xalign=0);self.notice_title.add_css_class('heading');notice_heading.append(self.notice_title)
+  self.warning=Gtk.Label(xalign=0,wrap=True);self.warning.set_visible(False);notice.append(self.warning)
+  self.message=Gtk.Label(xalign=0,wrap=True);self.message.set_visible(False);notice.append(self.message)
+  self.warning.connect('notify::label',self.update_notice);self.message.connect('notify::label',self.update_notice)
+  self.pages=Gtk.Stack(vexpand=True);outer.append(self.pages)
+  home=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_bottom=12)
+  self.summary=Gtk.Label(label='Connecting to controller…',xalign=0,wrap=True);self.summary.add_css_class('heading');home.append(self.summary)
+  panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8,margin_top=6,margin_bottom=6);self.recovery_panel=panel
+  self.recovery_title=Gtk.Label(label='Memory recovery',xalign=0);self.recovery_title.add_css_class('heading');panel.append(self.recovery_title)
+  self.recovery_hint=Gtk.Label(label='This window can be hidden once the steps below are complete and memory is stable.',xalign=0,wrap=True);panel.append(self.recovery_hint)
+  self.recovery=Gtk.Label(xalign=0,wrap=True);panel.append(self.recovery)
+  self.stability=Gtk.ProgressBar();panel.append(self.stability);home.append(panel)
+  self.list=Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
   self.list.set_sort_func(self.sort_rows)
   self.other_list=Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE);self.other_list.set_sort_func(self.sort_rows)
-  self.other=Gtk.Expander(label='Other processes — no available actions (0)',expanded=False);self.other.connect('notify::expanded',lambda *_:self.render_lists(self.snapshot));
+  self.other=Gtk.Expander(label='Other processes — no available actions (0)',expanded=False);self.other.connect('notify::expanded',lambda *_:self.render_lists(self.snapshot))
   other_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8);other_box.append(self.other_list)
   self.more_other=Gtk.Button(label='Show more processes');self.more_other.connect('clicked',lambda *_:self.load_more(False));other_box.append(self.more_other);self.other.set_child(other_box)
   self.more_main=Gtk.Button(label='Show more applications');self.more_main.connect('clicked',lambda *_:self.load_more(True))
-  lists=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);lists.append(self.list);lists.append(self.more_main);lists.append(self.other)
-  scroll=Gtk.ScrolledWindow(vexpand=True);scroll.set_child(lists);outer.append(scroll)
-  self.detail=Gtk.Label(xalign=0,wrap=True);self.detail.add_css_class('dim-label');outer.append(self.detail)
-  bottom=Gtk.Box(spacing=10);export=Gtk.Button(label='Export logs');export.connect('clicked',self.export_logs);bottom.append(export)
-  uninstall=Gtk.Button(label='Uninstall Completely');uninstall.connect('clicked',self.uninstall);bottom.append(uninstall)
-  spacer=Gtk.Box(hexpand=True);bottom.append(spacer);self.close_button=Gtk.Button(label='Hide window');self.close_button.connect('clicked',lambda *_:self.close_request());bottom.append(self.close_button);outer.append(bottom)
+  list_title=Gtk.Label(label='Applications',xalign=0);list_title.add_css_class('heading');home.append(list_title)
+  home.append(self.list);home.append(self.more_main);home.append(self.other)
+  scroll=Gtk.ScrolledWindow(vexpand=True);scroll.set_child(home);self.pages.add_named(scroll,'home')
+  settings=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_top=8,margin_bottom=12)
+  heading=Gtk.Label(label='Settings',xalign=0);heading.add_css_class('title-2');settings.append(heading)
+  intro=Gtk.Label(label='Choose what Memory Rescue may do when memory is under pressure.',xalign=0,wrap=True);settings.append(intro)
+  self.auto=Gtk.CheckButton(label='Automatically pause applications');self.emergency=Gtk.CheckButton(label='Allow emergency force-quit (up to two apps)');self.auto.connect('toggled',lambda *_:self.emergency.set_sensitive(self.auto.get_active() and not self.applying));settings.append(self.auto);settings.append(self.emergency)
+  self.auto.connect('toggled',self.settings_changed);self.emergency.connect('toggled',self.settings_changed)
+  helptext=Gtk.Label(label='Pausing stops activity but does not free memory by itself. Force-quitting may cause unsaved work to be lost. All eligible applications use the same policy.',xalign=0,wrap=True);helptext.add_css_class('dim-label');settings.append(helptext)
+  self.settings_label=Gtk.Label(xalign=0,wrap=True);settings.append(self.settings_label)
+  self.apply_button=Gtk.Button(label='Apply settings',halign=Gtk.Align.START);self.apply_button.connect('clicked',self.apply_mode);settings.append(self.apply_button)
+  settings_scroll=Gtk.ScrolledWindow(vexpand=True);settings_scroll.set_child(settings);self.pages.add_named(settings_scroll,'settings')
+  self.pages.connect('notify::visible-child-name',self.sync_navigation);self.home_button.set_active(True)
+  self.integration_notice=Gtk.Label(xalign=0,wrap=True);self.integration_notice.add_css_class('dim-label');self.integration_notice.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.integration_notice.set_visible(False);home.insert_child_after(self.integration_notice,self.summary)
+  self.maintenance=Gtk.Expander(label='Diagnostics and maintenance');settings.append(self.maintenance)
+  maintenance_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10,margin_top=8);self.maintenance.set_child(maintenance_box)
+  self.integration_label=Gtk.Label(label='Checking workspace integration…',xalign=0,wrap=True);self.integration_label.add_css_class('dim-label');maintenance_box.append(self.integration_label)
+  self.detail=Gtk.Label(xalign=0,wrap=True);self.detail.add_css_class('dim-label');maintenance_box.append(self.detail)
+  export=Gtk.Button(label='Export logs',halign=Gtk.Align.START);export.connect('clicked',self.export_logs);maintenance_box.append(export)
+  uninstall=Gtk.Button(label='Uninstall Completely',halign=Gtk.Align.START);uninstall.connect('clicked',self.uninstall);maintenance_box.append(uninstall)
+  bottom=Gtk.Box(spacing=10);spacer=Gtk.Box(hexpand=True);bottom.append(spacer);self.close_button=Gtk.Button(label='Hide window');self.close_button.connect('clicked',lambda *_:self.close_request());bottom.append(self.close_button);outer.append(bottom)
   try:
    from workspace import WorkspacePublisher
    self.workspace=WorkspacePublisher()
@@ -59,11 +84,20 @@ class Rescue(Gtk.Application):
    self.tray=Tray(self.window.present,self.request_quit,self.tray_available)
   except Exception as e:self.error('Tray unavailable: '+str(e))
   self.poll();GLib.timeout_add(1000,self.poll);self.poll_integration();GLib.timeout_add_seconds(10,self.poll_integration)
+ def update_notice(self,*_):
+  self.warning.set_visible(bool(self.warning.get_text()))
+  self.message.set_visible(bool(self.message.get_text()))
+  self.notice_panel.set_visible(bool(self.warning.get_text() or self.message.get_text()))
+ def sync_navigation(self,*_):
+  page=self.pages.get_visible_child_name()
+  if page=='home':self.home_button.set_active(True)
+  elif page=='settings':self.settings_button.set_active(True)
  def update_integration(self):
   from workspace import integration_message
   text=integration_message(*self.integration,self.connected)
   if self.integration_error:text+=' '+self.integration_error
   self.integration_label.set_text(text)
+  self.integration_notice.set_text(text if self.connected and (self.integration_error or self.integration[2] != 101) else '')
  def poll_integration(self):
   if self.integration_polling:return True
   self.integration_polling=True
@@ -144,7 +178,7 @@ class Rescue(Gtk.Application):
   self.update_integration()
   if self.workspace:self.workspace.disconnect()
   if self.tray:self.tray.update(self.snapshot,False)
-  self.message.set_text('Controller unavailable. Existing pauses may still need recovery. '+text);self.close_button.set_sensitive(False);self.recovery.set_text(recovery_text(self.snapshot,False)[0]);self.stability.set_fraction(0);self.apply_button.set_sensitive(False);return False
+  self.warning.set_text(status_warning({},False)+' '+text);self.close_button.set_sensitive(False);self.recovery.set_text(recovery_text(self.snapshot,False)[0]);self.stability.set_fraction(0);self.apply_button.set_sensitive(False);return False
  def render(self,status):
   self.polling=False;self.connected=True;self.snapshot=status
   if status.get('controller_id') and self.integration_controller!=status['controller_id']:
@@ -154,26 +188,27 @@ class Rescue(Gtk.Application):
   if self.workspace:self.workspace.update(status)
   if self.tray:self.tray.update(status)
   s=status.get('sample') or {};pressure=100*status.get('memory_full_fraction',0)
-  self.summary.set_text(f"{format_bytes(s.get('available'))} available of {format_bytes(s.get('total'))}  ·  Memory stalls {pressure:.1f}%  ·  Mode: {status.get('mode','unknown')}  ·  {status.get('paused_count',0)} paused")
-  if status.get('capability_errors'):self.message.set_text('Unsupported for intervention: '+'; '.join(status['capability_errors']))
-  elif status.get('upgrading'):self.message.set_text('Upgrade preparation: automatic intervention is disabled. Resolve remaining pauses and retry the upgrade, or cancel with memory-rescue cancel-uninstall.')
-  elif status.get('uninstalling'):self.message.set_text('Uninstall preparation: automatic intervention is disabled. Resolve remaining pauses, then retry Uninstall Completely. Cancel with memory-rescue cancel-uninstall.')
+  self.summary.set_text(f"{format_bytes(s.get('available'))} available of {format_bytes(s.get('total'))}  ·  {home_status(status)}  ·  {status.get('paused_count',0)} paused")
+  self.warning.set_text(status_warning(status,True))
   self.settings.receive(status.get('configured_mode',status.get('mode','observe')))
   self.updating_controls=True
   self.auto.set_active(self.settings.mode in ('pause','emergency'));self.emergency.set_active(self.settings.mode=='emergency');self.emergency.set_sensitive(self.auto.get_active() and not self.applying);self.auto.set_sensitive(not self.applying)
   self.updating_controls=False;self.update_settings_label()
-  text,progress=recovery_text(status,True);self.recovery.set_text(text);self.stability.set_fraction(progress);self.stability.set_visible(bool(status.get('dialog_required')))
+  text,progress=recovery_text(status,True);self.recovery.set_text(text);self.stability.set_fraction(progress);self.stability.set_visible('stability' in (status.get('recovery') or {}).get('blockers',[]));self.recovery_panel.set_visible(bool(status.get('dialog_required') or status.get('paused_count')))
   self.render_lists(status)
   self.close_button.set_sensitive(may_dismiss(status))
   events=status.get('events',[]);last=events[-1] if events else None
   estimate='Resume estimates cannot predict future allocations. Applications are resumed one at a time.'
-  self.detail.set_text((f"Latest: {last['action']} — {last.get('detail','')}\n" if last else '')+estimate)
+  self.detail.set_text((f"Latest: {last['action']} — {last.get('detail','')}\n" if last else '')+f'Memory stalls: {pressure:.1f}%\n'+estimate)
   mandatory=bool(status.get('dialog_required') and status.get('can_close') is not True)
-  if mandatory and not self.required:self.window.present()
+  self.recovery_hint.set_visible(mandatory)
+  self.settings_button.set_sensitive(not mandatory)
+  if mandatory and not self.required:
+   self.pages.set_visible_child_name('home');self.window.present()
   self.required=mandatory
   return False
  def sort_rows(self,a,b):
-  ka=(-a.memory,a.ident);kb=(-b.memory,b.ident)
+  ka=(not a.owned,-a.memory,a.ident);kb=(not b.owned,-b.memory,b.ident)
   return (ka>kb)-(ka<kb)
  def load_more(self,main):
   if main:self.main_limit+=100
@@ -203,20 +238,24 @@ class Rescue(Gtk.Application):
  def render_row(self,app,status,target):
   ident=app['id'];r=self.rows.get(ident)
   if not r:
-   row=Gtk.ListBoxRow();row.memory=app.get('memory',0);row.ident=ident;box=Gtk.Box(spacing=16,margin_top=12,margin_bottom=12,margin_start=14,margin_end=14);row.set_child(box)
-   text=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4,hexpand=True);label=Gtk.Label(xalign=0);label.add_css_class('heading');sub=Gtk.Label(xalign=0,wrap=True);sub.add_css_class('dim-label');text.append(label);text.append(sub);box.append(text)
-   buttons=Gtk.Box(spacing=6);box.append(buttons);r={'row':row,'label':label,'sub':sub,'buttons':buttons,'actions':None};self.rows[ident]=r;target.append(row)
-  row=r['row'];row.memory=app.get('memory',0);row.ident=ident
+   row=Gtk.ListBoxRow();row.memory=app.get('memory',0);row.ident=ident;row.owned=bool(app.get('owned'))
+   box=Gtk.Box(spacing=12,margin_top=5,margin_bottom=5,margin_start=4,margin_end=4);row.set_child(box)
+   label=Gtk.Label(xalign=0,wrap=True);label.add_css_class('heading')
+   details=Gtk.Expander(hexpand=True);details.set_label_widget(label);box.append(details)
+   sub=Gtk.Label(xalign=0,wrap=True,selectable=True,margin_top=6,margin_start=18);sub.add_css_class('dim-label');details.set_child(sub)
+   buttons=Gtk.Box(spacing=6,valign=Gtk.Align.START);box.append(buttons)
+   r={'row':row,'label':label,'sub':sub,'details':details,'buttons':buttons,'actions':None};self.rows[ident]=r;target.append(row)
+  row=r['row'];row.memory=app.get('memory',0);row.ident=ident;row.owned=bool(app.get('owned'))
   if row.get_parent()!=target:
    row.get_parent().remove(row);target.append(row)
   state='Paused' if app.get('frozen') else 'Pausing' if app.get('owned') else 'Running'
-  r['label'].set_text(f"{app['label']}  ·  {format_bytes(app.get('memory'))} RAM  ·  {format_bytes(app.get('swap'))} swap  ·  {state}")
+  r['label'].set_text(f"{app['label']}  ·  {format_bytes(app.get('memory'))} memory  ·  {state}")
   reason=app.get('reason') or ('No supported actions for this group' if not actions_for(app,status) else '')
   extra=(' — '+reason if reason else '')
   if app.get('owned'):
    projected=max(0,(status.get('sample') or {}).get('available',0)-app.get('swap',0))
    extra+=f' — If all swapped pages return: ~{format_bytes(projected)} headroom; new allocations excluded.'
-  r['sub'].set_text(app['unit']+extra)
+  r['sub'].set_text(f"Scope: {app['unit']}\nSwap: {format_bytes(app.get('swap'))}"+extra)
   actions=actions_for(app,status)
   if actions!=r['actions']:
    while r['buttons'].get_first_child():r['buttons'].remove(r['buttons'].get_first_child())
@@ -226,7 +265,10 @@ class Rescue(Gtk.Application):
     r['buttons'].append(b)
    r['actions']=actions
   child=r['buttons'].get_first_child()
-  while child:child.set_sensitive(ident not in status.get('pending',[]));child=child.get_next_sibling()
+  mandatory=bool(status.get('dialog_required') and status.get('can_close') is not True)
+  while child:
+   child.set_sensitive(ident not in status.get('pending',[]) and not (mandatory and child.get_label()==LABELS['pause']))
+   child=child.get_next_sibling()
  def confirm(self,title,text,callback):
   dialog=Gtk.MessageDialog(transient_for=self.window,modal=True,message_type=Gtk.MessageType.WARNING,buttons=Gtk.ButtonsType.CANCEL,text=title,secondary_text=text)
   dialog.add_button('Continue',Gtk.ResponseType.ACCEPT)
@@ -249,9 +291,9 @@ class Rescue(Gtk.Application):
   self.settings.edit(mode);self.update_settings_label()
  def update_settings_label(self):
   saved=self.settings.configured or 'observe';effective=self.snapshot.get('effective_mode',self.snapshot.get('mode','observe'))
-  state='Suspended until reopened' if self.snapshot.get('suspended') else f'Active: {effective}'
+  state='Suspended until reopened' if self.snapshot.get('suspended') else f'Active: {MODE_LABELS.get(effective, effective)}'
   prefix='Saving…' if self.applying else 'Unsaved changes' if self.settings.dirty else 'Saved for future sessions'
-  self.settings_label.set_text(f'{prefix} · Saved mode: {saved} · {state}')
+  self.settings_label.set_text(f'{prefix} · Saved: {MODE_LABELS.get(saved, saved)} · {state}')
   self.apply_button.set_sensitive(self.connected and not self.applying and (self.settings.dirty or bool(self.snapshot.get('suspended'))))
  def apply_mode(self,*_):
   if self.applying or self.quitting:return
@@ -286,6 +328,7 @@ class Rescue(Gtk.Application):
  def request_quit(self):
   self.window.present()
   if self.quitting:return
+  if self.required:self.error('Finish memory recovery before quitting Memory Rescue.');return
   if self.applying:self.error('Wait for settings to finish saving before quitting.');return
   if not self.connected or not may_quit(self.snapshot):
    self.error('Resolve paused applications and pending actions before quitting. If the controller is unavailable, use the recovery CLI.');return

@@ -16,7 +16,7 @@ class RecoveryUiTest(unittest.TestCase):
  def test_grouping_is_ram_sorted_and_never_hides_owned_recovery_records(self):
   apps=[{'id':'a','memory':3,'owned':True,'eligible':False},{'id':'b','memory':7,'eligible':True},{'id':'c','memory':8,'eligible':False},{'id':'d','memory':7,'eligible':True}]
   main,other=ui_model.application_groups(apps,{})
-  self.assertEqual([a['id'] for a in main],['b','d','a']);self.assertEqual([a['id'] for a in other],['c'])
+  self.assertEqual([a['id'] for a in main],['a','b','d']);self.assertEqual([a['id'] for a in other],['c'])
   self.assertEqual(ui_model.actions_for(apps[0],{}),['resume','force-quit'])
 
 class SettingsDraftTest(unittest.TestCase):
@@ -26,3 +26,26 @@ class SettingsDraftTest(unittest.TestCase):
   draft.edit('pause');draft.receive('emergency');self.assertEqual(draft.mode,'pause');self.assertTrue(draft.dirty)
   draft.receive('observe');self.assertEqual(draft.mode,'pause');self.assertTrue(draft.dirty)
   draft.saved('pause');self.assertFalse(draft.dirty);self.assertEqual(draft.configured,'pause')
+
+class HomeStatusTest(unittest.TestCase):
+ def test_status_explains_observation_and_suspension(self):
+  self.assertIn('Monitoring only', ui_model.home_status({'mode':'observe'}))
+  self.assertIn('suspended', ui_model.home_status({'mode':'observe','suspended':True}).lower())
+ def test_warning_prioritizes_disconnect_and_clears_when_resolved(self):
+  self.assertIn('unavailable', ui_model.status_warning({}, False).lower())
+  self.assertEqual(ui_model.status_warning({}, True), '')
+  self.assertIn('not available', ui_model.status_warning({'capability_errors':['missing feature']}, True).lower())
+
+class RecoveryCopyTest(unittest.TestCase):
+ def test_recovery_explains_required_memory_in_plain_language(self):
+  text,_=ui_model.recovery_text({'recovery':{'available_bytes':1<<30,'required_available_bytes':2<<30,'additional_available_bytes':1<<30,'blockers':['headroom','paused'],'paused_count':1}},True)
+  self.assertIn('More available memory is needed', text)
+  self.assertIn('Resume or force-quit', text)
+  self.assertNotIn('headroom', text.lower())
+
+class WarningPriorityTest(unittest.TestCase):
+ def test_capability_failure_does_not_hide_uninstall_state_or_cancel_command(self):
+  warning=ui_model.status_warning({'capability_errors':['missing feature'],'uninstalling':True},True)
+  self.assertIn('missing feature', warning)
+  self.assertIn('uninstall', warning.lower())
+  self.assertIn('memory-rescue cancel-uninstall', warning)

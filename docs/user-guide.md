@@ -10,7 +10,7 @@ Closing the window leaves the controller and resident frontend running. The tray
 
 Quit suspends automatic intervention for your user and exits the frontend. It refuses to exit if paused applications or your pending actions need attention. Your saved mode and thresholds stay unchanged: reopening or the next graphical login restores them. A controller restart during the same boot retains the suspension. Other users and the shared controller are unaffected. The service does not restart after a normal quit; uninstall remains a separate operation.
 
-Settings show **Unsaved changes** until Apply succeeds, then **Saved for future sessions**. The window distinguishes saved mode, active mode and suspension. Enabling a new intervention mode still requires administrator authorization; session activation can only restore previously authorized preferences. Existing observation settings are preserved during migration; previous choices are not inferred from logs.
+Open **Settings** to choose automatic intervention. Settings show **Unsaved changes** until Apply settings succeeds, then **Saved for future sessions**. The window distinguishes saved mode, active mode and suspension. Enabling a new intervention mode still requires administrator authorization; session activation can only restore previously authorized preferences. Existing observation settings are preserved during migration; previous choices are not inferred from logs.
 
 The indicator uses StatusNotifierItem/DBusMenu and requires a desktop tray host (provided by Ubuntu's AppIndicator extension). If unavailable, the frontend reports that it is still running and can be reopened from the application menu. No extra GTK3 bindings or indicator helper process are installed.
 
@@ -26,11 +26,11 @@ Application discovery uses user-manager cgroup scopes inside the standard `app.s
 
 ## Recovery controls
 
-The dialog shows charged group memory (including cache/kernel charges), swap, eligibility and ownership of pauses. Pause requests are confirmed by cgroup state; pausing does not itself release memory. Reclaim runs in bounded batches on a separate worker and may fail or recover less than requested. Swap/ZRAM are detected but never configured.
+The home screen shows monitoring status and application controls. Important warnings and action messages appear in a labeled panel above the current screen. During mandatory recovery it returns to the home screen and presents the required steps. Settings, hiding the window, quitting Memory Rescue and pausing additional applications are unavailable until recovery completes. Application quit, force-quit and resume controls remain available when supported. Expand an application row to see its scope, swap, eligibility and recovery estimates. Charged group memory includes cache and kernel charges. Pause requests are confirmed by cgroup state; pausing does not itself release memory. Reclaim runs in bounded batches on a separate worker and may fail or recover less than requested. Swap/ZRAM are detected but never configured.
 
 Resume uses conservative headroom assuming the group's swapped pages might return, then observes at least one second before another resume. Estimates exclude new allocations. The recovery panel shows available RAM, required headroom, additional available memory needed, unresolved pauses/actions, and each remaining blocker. Required amounts round upward. **Hide window** becomes available after all owned pauses and your pending actions resolve and fresh measurements show headroom above the configured target with full PSI below 1% for ten consecutive seconds. A visible countdown/progress bar explains the wait. New actions, stale samples or renewed pressure reset it; this timer is independent of the sixty-second emergency-budget reset.
 
-Applications are sorted by current charged RAM, largest first, with live row reordering. Groups without actions live in a collapsed **Other processes** section with reasons. Show-more controls load additional rows; owned pauses and keyboard-focused rows are never hidden by pagination. On Wayland, compositor policies can prevent automatic focus; the application-menu entry remains available. This does not impose a desktop-wide modal lock.
+Tool-paused applications appear first; within each group, applications are sorted by current charged RAM, largest first, with live row reordering. Groups without actions live in a collapsed **Other processes** section with reasons. Show-more controls load additional rows; owned pauses and keyboard-focused rows are never hidden by pagination. On Wayland, compositor policies can prevent automatic focus; the application-menu entry remains available. This does not impose a desktop-wide modal lock.
 
 Graceful Quit tries a matching application's exported GTK quit action, then SIGTERM. Force Quit appears after eight seconds for running applications, or immediately for tool-paused ones. Graceful closure is not guaranteed to save work.
 
@@ -54,5 +54,7 @@ sudo memory-rescue-controller --recover UID:INODE force-quit
 ```
 
 Only recorded tool-owned pauses can be recovered this way. A live controller handles the operation itself; a stopped controller uses its recovery state. No automatic mass-thaw is performed after crashes.
+
+Open **Settings → Diagnostics and maintenance** for integration status, recent event details, log export and guarded uninstall.
 
 See [architecture](architecture.md) for detection thresholds and [uninstall](uninstall.md) for removal.

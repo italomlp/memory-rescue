@@ -32,7 +32,7 @@ def format_required(value):
     return format_bytes(math.ceil((value or 0)/(1<<30)*10)/10*(1<<30)) if (value or 0)>=(1<<30) else format_bytes(math.ceil((value or 0)/(1<<20))*(1<<20))
 
 def application_groups(apps,status):
-    ordered=sorted(apps,key=lambda a:(-a.get('memory',0),a['id']))
+    ordered=sorted(apps,key=lambda a:(not a.get('owned',False),-a.get('memory',0),a['id']))
     return ([a for a in ordered if a.get('owned') or actions_for(a,status)],
             [a for a in ordered if not a.get('owned') and not actions_for(a,status)])
 
@@ -43,13 +43,13 @@ def recovery_text(status,connected):
     if not r:return 'Waiting for recovery measurements from the controller.',0.
     lines=[]
     if r.get('available_bytes') is not None and r.get('required_available_bytes') is not None:
-        lines.append(f"Available: {format_bytes(r['available_bytes'])}  ·  Required headroom: {format_required(r['required_available_bytes'])}")
+        lines.append(f"Available: {format_bytes(r['available_bytes'])}  ·  Memory needed: {format_required(r['required_available_bytes'])}")
     blockers=r.get('blockers',[])
     if 'measurement' in blockers:lines.append('Waiting for current memory and pressure measurements.')
-    if 'headroom' in blockers:lines.append(f"Another {format_required(r.get('additional_available_bytes'))} of available memory is needed.")
-    if 'paused' in blockers:lines.append(f"{r.get('paused_count',0)} applications remain paused. Resume or Force Quit each application.")
+    if 'headroom' in blockers:lines.append(f"More available memory is needed: {format_required(r.get('additional_available_bytes'))} more.")
+    if 'paused' in blockers:lines.append(f"{r.get('paused_count',0)} {'application' if r.get('paused_count',0)==1 else 'applications'} paused. Resume or force-quit each one.")
     if 'pending' in blockers:lines.append(f"{r.get('pending_count',0)} actions pending. Waiting for them to finish.")
-    if 'stalls' in blockers:lines.append('Memory stalls are still too high. Waiting for recovery.')
+    if 'stalls' in blockers:lines.append('Memory stalls are still too high. The system is waiting too often for memory; waiting for recovery.')
     if 'stability' in blockers:
         lines.append(f"Memory recovered. Checking stability: {math.ceil(r.get('stable_remaining_seconds') or 0)} seconds remaining.")
     elif r.get('can_hide'):lines.append('Ready to hide. Monitoring continues in the tray.')
@@ -66,3 +66,22 @@ class SettingsDraft:
         if not dirty:self.mode=mode
     def edit(self,mode):self.mode=mode
     def saved(self,mode):self.configured=self.mode=mode
+
+def home_status(status):
+    if status.get('suspended'):
+        return 'Automatic intervention is suspended until Memory Rescue is reopened.'
+    return {'observe': 'Monitoring only. Memory Rescue will not act automatically.',
+            'pause': 'Automatic pause is enabled.',
+            'emergency': 'Automatic pause and emergency force-quit are enabled.'}.get(status.get('mode'), 'Waiting for monitoring status.')
+
+def status_warning(status, connected):
+    if not connected:
+        return 'Controller unavailable. Existing pauses may still need recovery.'
+    warnings=[]
+    if status.get('upgrading'):
+        warnings.append('Preparing for upgrade. Automatic intervention is disabled. Resolve paused applications and retry the upgrade, or cancel with memory-rescue cancel-uninstall.')
+    elif status.get('uninstalling'):
+        warnings.append('Preparing for uninstall. Automatic intervention is disabled. Resolve paused applications and retry uninstall, or cancel with memory-rescue cancel-uninstall.')
+    if status.get('capability_errors'):
+        warnings.append('Automatic intervention is not available: ' + '; '.join(status['capability_errors']))
+    return '\n'.join(warnings)
