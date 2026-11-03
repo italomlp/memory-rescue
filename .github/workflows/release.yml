@@ -68,6 +68,7 @@ jobs:
         run: |
           ./scripts/build-deb.sh
           sudo ./scripts/test-package.sh
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash ./scripts/test-live-package.sh
       - name: Prepare source and checksums
         env:
           VERSION: ${{ steps.metadata.outputs.version }}
