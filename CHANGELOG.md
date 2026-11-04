@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.7 — tray menu fix
 
 - Refresh tray menu labels when the menu opens, including on GNOME hosts that miss the initial property fetch.
 
