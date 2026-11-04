@@ -31,6 +31,7 @@ MENU_XML='''<node><interface name="com.canonical.dbusmenu">
 <property name="Version" type="u" access="read"/><property name="TextDirection" type="s" access="read"/>
 <property name="Status" type="s" access="read"/><property name="IconThemePath" type="as" access="read"/>
 <signal name="LayoutUpdated"><arg type="u"/><arg type="i"/></signal>
+<signal name="ItemsPropertiesUpdated"><arg type="a(ia{sv})"/><arg type="a(ias)"/></signal>
 </interface></node>'''
 
 class Tray:
@@ -78,6 +79,9 @@ class Tray:
   children=[GLib.Variant('(ia{sv}av)',self.layout(i,0,names)) for i in self.entries() if i!=0] if ident==0 and depth!=0 else []
   return ident,props,children
  def event(self,ident,event):
+  if ident==0 and event=='opened':
+   self.connection.emit_signal(None,'/MenuBar','com.canonical.dbusmenu','ItemsPropertiesUpdated',GLib.Variant('(a(ia{sv})a(ias))',(list(self.entries().items()),[])))
+   return
   if event!='clicked':return
   if ident==2:self.open_window()
   elif ident==5:self.quit_app()
