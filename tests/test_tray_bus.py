@@ -30,6 +30,16 @@ class TrayBusTest(unittest.TestCase):
     def call(path,interface,method,args=None):
      return c.call_sync(dest,path,interface,method,args,None,Gio.DBusCallFlags.NONE,3000,None).unpack()
     menu='com.canonical.dbusmenu'
+    updates=[]
+    subscription=c.signal_subscribe(dest,menu,'ItemsPropertiesUpdated','/MenuBar',None,Gio.DBusSignalFlags.NONE,lambda c,s,p,i,n,args:updates.append(args.unpack()))
+    call('/MenuBar',menu,'Event',GLib.Variant('(isvu)',(0,'opened',GLib.Variant('i',0),0)))
+    deadline=time.monotonic()+2
+    while not updates and time.monotonic()<deadline:time.sleep(.02)
+    self.assertTrue(updates,'opening the menu must announce its properties')
+    labels={ident:properties.get('label') for ident,properties in updates[-1][0]}
+    self.assertEqual(labels[2],'Open Memory Rescue')
+    self.assertEqual(labels[5],'Quit Memory Rescue')
+    c.signal_unsubscribe(subscription)
     layout=call('/MenuBar',menu,'GetLayout',GLib.Variant('(iias)',(0,-1,[])))[1]
     self.assertEqual(len(layout[2]),4)
     self.assertFalse(any('preview' in child[1].get('label','').lower() for child in layout[2]))

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7 — tray menu fix
+
+- Refresh tray menu labels when the menu opens, including on GNOME hosts that miss the initial property fetch.
+
 ## 0.1.6 — language support
 
 - Add English and Brazilian Portuguese interface translations with a per-user language choice.
