@@ -3,12 +3,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(/usr/bin/python3 scripts/release-metadata.py)
 arch=$(dpkg --print-architecture)
+case "$arch" in amd64|arm64) ;; *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; esac
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
 mise exec -- cargo build --release --locked
 build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 install -d "$build"/{DEBIAN,usr/bin,usr/lib/memory-rescue,usr/lib/systemd/system,usr/lib/systemd/user,usr/share/dbus-1/system.d,usr/share/polkit-1/actions,usr/share/applications,usr/share/doc/memory-rescue,etc/xdg/autostart}
 install -m 755 "${CARGO_TARGET_DIR:-target}/release/memory-rescue-controller" "$build/usr/bin/"
+printf "%s\n" "$version" > "$build/usr/lib/memory-rescue/VERSION"
+install -d "$build/usr/share/icons/hicolor/scalable/apps" "$build/usr/share/icons/hicolor/symbolic/apps"
+install -m 644 packaging/icons/io.github.memoryrescue.svg "$build/usr/share/icons/hicolor/scalable/apps/"
+install -m 644 packaging/icons/io.github.memoryrescue-symbolic.svg "$build/usr/share/icons/hicolor/symbolic/apps/"
 install -m 644 frontend/*.py "$build/usr/lib/memory-rescue/"
 install -d "$build/usr/lib/memory-rescue/locales"
 install -m 644 frontend/locales/*.json "$build/usr/lib/memory-rescue/locales/"

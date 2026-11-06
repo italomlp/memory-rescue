@@ -38,7 +38,7 @@ class Tray:
  def __init__(self,open_window,quit_app,availability=lambda available:None, translator=None):
   self._=translator or (lambda text, **kw: text.format(**kw));self.status={};self.connected=False
   self.open_window=open_window;self.quit_app=quit_app;self.availability=availability
-  self.summary=tray_summary({},False,self._);self.attention=False;self.revision=1;self.available=False
+  self.summary=tray_summary({},False,self._);self.attention=False;self.revision=1;self.available=False;self.generation=0;self.owner=None;self.retry=0;self.closed=False
   self.connection=Gio.bus_get_sync(Gio.BusType.SESSION,None)
   self.registrations=[]
   for path,xml in [('/StatusNotifierItem',ITEM_XML),('/MenuBar',MENU_XML)]:
@@ -46,12 +46,26 @@ class Tray:
    self.registrations.append(self.connection.register_object(path,interface,self.method,self.property,None))
   self.watch=Gio.bus_watch_name_on_connection(self.connection,'org.kde.StatusNotifierWatcher',Gio.BusNameWatcherFlags.NONE,self.appeared,self.vanished)
  def appeared(self,connection,name,owner):
-  connection.call(name,'/StatusNotifierWatcher','org.kde.StatusNotifierWatcher','RegisterStatusNotifierItem',GLib.Variant('(s)',('/StatusNotifierItem',)),None,Gio.DBusCallFlags.NONE,5000,None,self.registered)
- def registered(self,connection,result):
-  try:connection.call_finish(result);self.available=True
-  except GLib.Error:self.available=False
-  self.availability(self.available)
- def vanished(self,*_):self.available=False;self.availability(False)
+  self.generation+=1;self.owner=owner
+  if self.retry:GLib.source_remove(self.retry);self.retry=0
+  self.register(connection,owner,self.generation)
+ def register(self,connection,owner,generation):
+  connection.call(owner,'/StatusNotifierWatcher','org.kde.StatusNotifierWatcher','RegisterStatusNotifierItem',GLib.Variant('(s)',('/StatusNotifierItem',)),None,Gio.DBusCallFlags.NONE,5000,None,lambda c,r:self.registered(c,r,owner,generation))
+ def registered(self,connection,result,owner,generation):
+  try:connection.call_finish(result);success=True
+  except GLib.Error:success=False
+  if self.closed or generation!=self.generation or owner!=self.owner:return
+  self.available=success;self.availability(success)
+  if not success:
+   def retry():
+    self.retry=0
+    if not self.closed and generation==self.generation:self.register(connection,owner,generation)
+    return False
+   self.retry=GLib.timeout_add_seconds(5,retry)
+ def vanished(self,*_):
+  self.generation+=1;self.owner=None;self.available=False
+  if self.retry:GLib.source_remove(self.retry);self.retry=0
+  self.availability(False)
  def update(self,status,connected=True):
   self.status=status;self.connected=connected
   summary=tray_summary(status,connected,self._);attention=not connected or bool(status.get('paused_count')) or status.get('severity') in ('pressure','emergency')
@@ -67,7 +81,7 @@ class Tray:
   self.connection.emit_signal(None,'/MenuBar','com.canonical.dbusmenu','LayoutUpdated',GLib.Variant('(ui)',(self.revision,0)))
  def property(self,connection,sender,path,interface,name):
   if interface=='org.kde.StatusNotifierItem':
-   values={'Category':('s','SystemServices'),'Id':('s','memory-rescue'),'Title':('s',self.summary),'Status':('s','NeedsAttention' if self.attention else 'Active'),'IconName':('s','dialog-warning-symbolic' if self.attention else 'utilities-system-monitor-symbolic'),'AttentionIconName':('s','dialog-warning-symbolic'),'IconPixmap':('a(iiay)',[]),'ToolTip':('(sa(iiay)ss)',('utilities-system-monitor-symbolic',[],self.summary,self._('Open Memory Rescue to inspect or recover applications.'))),'ItemIsMenu':('b',False),'Menu':('o','/MenuBar')}
+   values={'Category':('s','SystemServices'),'Id':('s','memory-rescue'),'Title':('s',self.summary),'Status':('s','NeedsAttention' if self.attention else 'Active'),'IconName':('s','dialog-warning-symbolic' if self.attention else 'io.github.memoryrescue-symbolic'),'AttentionIconName':('s','dialog-warning-symbolic'),'IconPixmap':('a(iiay)',[]),'ToolTip':('(sa(iiay)ss)',('io.github.memoryrescue-symbolic',[],self.summary,self._('Open Memory Rescue to inspect or recover applications.'))),'ItemIsMenu':('b',False),'Menu':('o','/MenuBar')}
   else:values={'Version':('u',3),'TextDirection':('s','ltr'),'Status':('s','normal'),'IconThemePath':('as',[])}
   if name not in values:return None
   kind,value=values[name];return GLib.Variant(kind,value)
@@ -104,5 +118,7 @@ class Tray:
    invocation.return_value(result)
   except (KeyError,ValueError,TypeError) as e:invocation.return_dbus_error('com.canonical.dbusmenu.Error',str(e))
  def close(self):
+  self.closed=True;self.generation+=1
+  if self.retry:GLib.source_remove(self.retry);self.retry=0
   Gio.bus_unwatch_name(self.watch)
   for registration in self.registrations:self.connection.unregister_object(registration)

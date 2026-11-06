@@ -25,6 +25,16 @@ class Smoke(Rescue):
   super().activate_ui(*args);GLib.timeout_add(300,self.check)
  def check(self):
   try:
+   self.set_message('Settings were not saved: {error}',error='keep this')
+   self.tray_available(False);assert self.tray_notice.get_visible() and 'keep this' in self.message.get_text()
+   self.tray_available(True);assert not self.tray_notice.get_visible() and 'keep this' in self.message.get_text()
+   self.show_about()
+   from gi.repository import Gtk
+   dialogs=[w for w in Gtk.Window.get_toplevels() if isinstance(w,Gtk.AboutDialog)]
+   from app_metadata import version
+   assert dialogs and dialogs[-1].get_version()==version() and dialogs[-1].get_authors()==['Italo (italomlp)']
+   assert dialogs[-1].get_website()=='https://github.com/italomlp/memory-rescue'
+   dialogs[-1].destroy()
    assert 'workspace' in self.integration_label.get_text().lower()
    self.integration_notice_message.set('Workspace integration {operation} failed: {error}',operation='setup',error='test failure');self.update_integration();assert 'test failure' in self.integration_label.get_text();self.integration_notice_message.clear();self.update_integration()
    recovered=copy.deepcopy(self.fixture);recovered['can_close']=True;recovered['recovery']=summary();self.render(recovered)

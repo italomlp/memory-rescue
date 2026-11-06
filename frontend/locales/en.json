@@ -122,5 +122,7 @@
   "Recovery record awaiting scope reconciliation": "Recovery record awaiting scope reconciliation",
   "Frozen outside Memory Rescue": "Frozen outside Memory Rescue",
   "Connecting to controller…": "Connecting to controller…",
-  "Workspace extension settings restored. Retry Uninstall Completely.": "Workspace extension settings restored. Retry Uninstall Completely."
+  "Workspace extension settings restored. Retry Uninstall Completely.": "Workspace extension settings restored. Retry Uninstall Completely.",
+  "About": "About",
+  "Project website": "Project website"
 }

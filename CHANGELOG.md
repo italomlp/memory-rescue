@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.8
+
+- Add a Memory Rescue application icon and an About dialog with version, developer credit, and project link.
+- Recover tray availability notices after watcher registration and retry failed registration safely.
+- Add native ARM64 Debian package builds alongside AMD64 in the release workflow.
+
+
 ## 0.1.7 — tray menu fix
 
 - Refresh tray menu labels when the menu opens, including on GNOME hosts that miss the initial property fetch.

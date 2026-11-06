@@ -24,8 +24,16 @@ concurrency:
 
 jobs:
   package:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
     outputs:
       version: ${{ steps.metadata.outputs.version }}
     steps:
@@ -76,21 +84,10 @@ jobs:
           ./scripts/build-deb.sh
           sudo ./scripts/test-package.sh
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash ./scripts/test-live-package.sh
-      - name: Prepare source and checksums
-        env:
-          VERSION: ${{ steps.metadata.outputs.version }}
-        run: |
-          git archive --format=tar.gz --prefix="memory-rescue-${VERSION}/" HEAD > "dist/memory-rescue-${VERSION}-source.tar.gz"
-          cd dist
-          sha256sum "memory-rescue_${VERSION}_amd64.deb" "memory-rescue-${VERSION}-source.tar.gz" > SHA256SUMS
-          sha256sum --check SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: memory-rescue-${{ steps.metadata.outputs.version }}
-          path: |
-            dist/memory-rescue_${{ steps.metadata.outputs.version }}_amd64.deb
-            dist/memory-rescue-${{ steps.metadata.outputs.version }}-source.tar.gz
-            dist/SHA256SUMS
+          name: memory-rescue-${{ matrix.arch }}
+          path: dist/memory-rescue_${{ steps.metadata.outputs.version }}_${{ matrix.arch }}.deb
           if-no-files-found: error
           retention-days: 14
 
@@ -105,10 +102,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: memory-rescue-${{ needs.package.outputs.version }}
+          pattern: memory-rescue-*
+          merge-multiple: true
           path: dist
-      - name: Verify release assets
-        run: cd dist && sha256sum --check SHA256SUMS
+      - name: Prepare and verify release assets
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          git archive --format=tar.gz --prefix="memory-rescue-${VERSION}/" HEAD > "dist/memory-rescue-${VERSION}-source.tar.gz"
+          cd dist
+          sha256sum "memory-rescue_${VERSION}_amd64.deb" "memory-rescue_${VERSION}_arm64.deb" "memory-rescue-${VERSION}-source.tar.gz" > SHA256SUMS
+          sha256sum --check SHA256SUMS
       - name: Create or verify release tag
         env:
           VERSION: ${{ needs.package.outputs.version }}
@@ -125,5 +129,5 @@ jobs:
           # Existing published assets are never silently overwritten.
           gh release create "$RELEASE_TAG" --verify-tag --prerelease \
             --title "Memory Rescue $VERSION" --generate-notes \
-            --notes 'Experimental Ubuntu 24.04+ amd64 trial. Observation is the install default. Workload acceptance testing remains pending.' \
-            "memory-rescue_${VERSION}_amd64.deb" "memory-rescue-${VERSION}-source.tar.gz" SHA256SUMS
+            --notes 'Experimental Ubuntu 24.04+ amd64 and arm64 trial. Observation is the install default. Workload acceptance testing remains pending.' \
+            "memory-rescue_${VERSION}_amd64.deb" "memory-rescue_${VERSION}_arm64.deb" "memory-rescue-${VERSION}-source.tar.gz" SHA256SUMS
