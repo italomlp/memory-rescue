@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.9
+
+- Refine the application and tray icons with a consistent, centered recovery arrow.
+- Show developer credit, version and project link together in the About dialog.
+
 ## 0.1.8
 
 - Add a Memory Rescue application icon and an About dialog with version, developer credit, and project link.

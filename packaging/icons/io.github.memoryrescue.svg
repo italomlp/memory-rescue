@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
  <rect x="8" y="8" width="112" height="112" rx="29" fill="#155e75"/>
- <path d="M37 46h54v42H37z" fill="#e6f7f7"/>
- <path d="M45 38v8m13-8v8m12-8v8m13-8v8M45 88v8m13-8v8m12-8v8m13-8v8M29 54h8m-8 13h8m-8 13h8m54-26h8m-8 13h8m-8 13h8" stroke="#e6f7f7" stroke-width="5" stroke-linecap="round"/>
- <path d="M50 68a15 15 0 1 1 5 11" fill="none" stroke="#155e75" stroke-width="6" stroke-linecap="round"/>
- <path d="M48 80l7-1-1-7" fill="none" stroke="#155e75" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+ <g transform="translate(16 16) scale(6)">
+ <defs><mask id="cut"><rect width="16" height="16" fill="white"/><g transform="translate(0.3,-0.3)"><path d="M5.1 7.7 A2.6 2.6 0 1 1 7.7 10.3" fill="none" stroke="black" stroke-width="1" stroke-linecap="round"/><path d="M6 10.3 L7.8 9.1 L7.8 11.5 Z" fill="black"/></g></mask></defs>
+ <path fill="#e6f7f7" mask="url(#cut)" d="M5 1h1v2h1V1h2v2h1V1h1v2h1a1 1 0 0 1 1 1v1h2v1h-2v1h2v2h-2v1h2v1h-2v1a1 1 0 0 1-1 1h-1v2h-1v-2H9v2H7v-2H6v2H5v-2H4a1 1 0 0 1-1-1v-1H1v-1h2V9H1V7h2V6H1V5h2V4a1 1 0 0 1 1-1h1z"/>
+ </g>
 </svg>

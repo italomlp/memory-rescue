@@ -367,7 +367,16 @@ class Rescue(Gtk.Application):
  def hide_window(self):
   self.window.set_visible(False);self.required=False
  def show_about(self,*_):
-  dialog=Gtk.AboutDialog(transient_for=self.window,modal=True,program_name='Memory Rescue',version=version(),website=REPOSITORY,website_label=self._('Project website'),authors=['Italo (italomlp)'],logo_icon_name='io.github.memoryrescue')
+  dialog=Gtk.Window(title=self._('About Memory Rescue'),transient_for=self.window,modal=True,resizable=False)
+  dialog.set_icon_name('io.github.memoryrescue')
+  box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10,margin_top=24,margin_bottom=24,margin_start=32,margin_end=32);dialog.set_child(box)
+  icon=Gtk.Image.new_from_icon_name('io.github.memoryrescue');icon.set_pixel_size(96);box.append(icon)
+  title=Gtk.Label(label='Memory Rescue');title.add_css_class('title-1');box.append(title)
+  box.append(Gtk.Label(label=version()))
+  box.append(Gtk.Label(label=self._('Developer')))
+  box.append(Gtk.Label(label='Italo (italomlp)'))
+  box.append(Gtk.LinkButton.new_with_label(REPOSITORY,self._('Project website')))
+  close=Gtk.Button(label=self._('Close'));close.connect('clicked',lambda *_:dialog.close());box.append(close)
   dialog.present()
  def tray_available(self,available):
   self.tray_notice.set_text('' if available else self._('Tray host unavailable. Memory Rescue is still running; reopen it from the application menu.'))
