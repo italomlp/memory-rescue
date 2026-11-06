@@ -60,3 +60,7 @@ Only recorded tool-owned pauses can be recovered this way. A live controller han
 Open **Settings → Diagnostics and maintenance** for integration status, recent event details, log export and guarded uninstall.
 
 See [architecture](architecture.md) for detection thresholds and [uninstall](uninstall.md) for removal.
+
+## About Memory Rescue
+
+Select **About** in the application window to see the installed version, developer credit, and a link to the project repository. The desktop launcher and tray use the Memory Rescue icon.

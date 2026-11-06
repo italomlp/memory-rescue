@@ -6,6 +6,7 @@ gi.require_version('Gtk','4.0')
 from gi.repository import Gtk,Gio,GLib
 from ui_model import format_bytes,actions_for,may_dismiss,may_quit,recovery_text,application_groups,SettingsDraft,home_status,status_warning,TranslatableNotice
 import client
+from app_metadata import version, REPOSITORY
 from i18n import Translator, load_preference, save_preference
 LABELS={'pause':'Pause','resume':'Resume','quit':'Quit','force-quit':'Force Quit'}
 MODE_LABELS={'observe':'Monitoring only','pause':'Automatic pause','emergency':'Emergency force-quit'}
@@ -25,11 +26,11 @@ class Rescue(Gtk.Application):
   if self.window:return
   self.hold()
   self.window=Gtk.ApplicationWindow(application=self,title='Memory Rescue')
-  self.window.set_default_size(950,700);self.window.connect('close-request',self.close_request)
+  self.window.set_icon_name('io.github.memoryrescue');self.window.set_default_size(950,700);self.window.connect('close-request',self.close_request)
   outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_top=16,margin_bottom=16,margin_start=20,margin_end=20);self.window.set_child(outer)
   header=Gtk.Box(spacing=10);title=Gtk.Label(label='Memory Rescue',xalign=0,hexpand=True);title.add_css_class('title-1');header.append(title)
   self.home_button=Gtk.ToggleButton(label='Home');self.home_button.connect('toggled',lambda button:button.get_active() and self.pages.set_visible_child_name('home'));header.append(self.home_button)
-  self.settings_button=Gtk.ToggleButton(label='Settings');self.settings_button.set_group(self.home_button);self.settings_button.connect('toggled',lambda button:button.get_active() and self.pages.set_visible_child_name('settings'));header.append(self.settings_button);outer.append(header)
+  self.settings_button=Gtk.ToggleButton(label='Settings');self.settings_button.set_group(self.home_button);self.settings_button.connect('toggled',lambda button:button.get_active() and self.pages.set_visible_child_name('settings'));header.append(self.settings_button);self.about_button=Gtk.Button(label='About');self.about_button.connect('clicked',self.show_about);header.append(self.about_button);outer.append(header)
   notice_style=Gtk.CssProvider();notice_style.load_from_data(b'frame.important-notice { background-color: rgba(220, 148, 26, 0.20); border: 1px solid rgb(204, 133, 13); border-left: 6px solid rgb(242, 178, 48); border-radius: 8px; } frame.important-notice > border { border: none; }')
   Gtk.StyleContext.add_provider_for_display(self.window.get_display(),notice_style,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
   self.notice_panel=Gtk.Frame();self.notice_panel.add_css_class('important-notice');self.notice_panel.set_visible(False);outer.append(self.notice_panel)
@@ -39,6 +40,7 @@ class Rescue(Gtk.Application):
   self.notice_title=Gtk.Label(label='Important information',xalign=0);self.notice_title.add_css_class('heading');notice_heading.append(self.notice_title)
   self.warning=Gtk.Label(xalign=0,wrap=True);self.warning.set_visible(False);notice.append(self.warning)
   self.message=Gtk.Label(xalign=0,wrap=True);self.message.set_visible(False);notice.append(self.message)
+  self.tray_notice=Gtk.Label(xalign=0,wrap=True);self.tray_notice.set_visible(False);notice.append(self.tray_notice);self.tray_notice.connect('notify::label',self.update_notice)
   self.warning.connect('notify::label',self.update_notice);self.message.connect('notify::label',self.update_notice)
   self.pages=Gtk.Stack(vexpand=True);outer.append(self.pages)
   home=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_bottom=12)
@@ -79,7 +81,7 @@ class Rescue(Gtk.Application):
   self.detail=Gtk.Label(xalign=0,wrap=True);self.detail.add_css_class('dim-label');maintenance_box.append(self.detail)
   export=Gtk.Button(label='Export logs',halign=Gtk.Align.START);export.connect('clicked',self.export_logs);maintenance_box.append(export)
   uninstall=Gtk.Button(label='Uninstall Completely',halign=Gtk.Align.START);uninstall.connect('clicked',self.uninstall);maintenance_box.append(uninstall)
-  self.translatable_labels=[(self.home_button,'Home'),(self.settings_button,'Settings'),(self.notice_title,'Important information'),(self.recovery_title,'Memory recovery'),(self.recovery_hint,'This window can be hidden once the steps below are complete and memory is stable.'),(list_title,'Applications'),(heading,'Settings'),(intro,'Choose what Memory Rescue may do when memory is under pressure.'),(self.auto,'Automatically pause applications'),(self.emergency,'Allow emergency force-quit (up to two apps)'),(helptext,'Pausing stops activity but does not free memory by itself. Force-quitting may cause unsaved work to be lost. All eligible applications use the same policy.'),(self.apply_button,'Apply settings'),(self.language_label,'Language'),(self.maintenance,'Diagnostics and maintenance'),(export,'Export logs'),(uninstall,'Uninstall Completely')]
+  self.translatable_labels=[(self.home_button,'Home'),(self.about_button,'About'),(self.settings_button,'Settings'),(self.notice_title,'Important information'),(self.recovery_title,'Memory recovery'),(self.recovery_hint,'This window can be hidden once the steps below are complete and memory is stable.'),(list_title,'Applications'),(heading,'Settings'),(intro,'Choose what Memory Rescue may do when memory is under pressure.'),(self.auto,'Automatically pause applications'),(self.emergency,'Allow emergency force-quit (up to two apps)'),(helptext,'Pausing stops activity but does not free memory by itself. Force-quitting may cause unsaved work to be lost. All eligible applications use the same policy.'),(self.apply_button,'Apply settings'),(self.language_label,'Language'),(self.maintenance,'Diagnostics and maintenance'),(export,'Export logs'),(uninstall,'Uninstall Completely')]
   bottom=Gtk.Box(spacing=10);spacer=Gtk.Box(hexpand=True);bottom.append(spacer);self.close_button=Gtk.Button(label='Hide window');self.close_button.connect('clicked',lambda *_:self.close_request());bottom.append(self.close_button);outer.append(bottom)
   self.translatable_labels.append((self.close_button,'Hide window'));self.refresh_language()
   try:
@@ -112,13 +114,15 @@ class Rescue(Gtk.Application):
   self.language_select.handler_unblock_by_func(self.language_changed)
   if self.tray:self.tray.language_changed()
   if self.notice.key is not None:self.message.set_text(self.notice.render(self._))
+  if self.tray_notice.get_text():self.tray_notice.set_text(self._('Tray host unavailable. Memory Rescue is still running; reopen it from the application menu.'))
   if self.connected:self.render(self.snapshot,refresh=True)
   else:
    self.update_integration();self.summary.set_text(self._('Connecting to controller…'));self.warning.set_text(status_warning({},False,self._)+(' '+self.connection_error_detail if self.connection_error_detail else ''));self.recovery.set_text(recovery_text(self.snapshot,False,self._)[0]);self.render_lists(self.snapshot)
  def update_notice(self,*_):
   self.warning.set_visible(bool(self.warning.get_text()))
   self.message.set_visible(bool(self.message.get_text()))
-  self.notice_panel.set_visible(bool(self.warning.get_text() or self.message.get_text()))
+  self.tray_notice.set_visible(bool(self.tray_notice.get_text()))
+  self.notice_panel.set_visible(bool(self.warning.get_text() or self.message.get_text() or self.tray_notice.get_text()))
  def sync_navigation(self,*_):
   page=self.pages.get_visible_child_name()
   if page=='home':self.home_button.set_active(True)
@@ -362,9 +366,11 @@ class Rescue(Gtk.Application):
   return True
  def hide_window(self):
   self.window.set_visible(False);self.required=False
+ def show_about(self,*_):
+  dialog=Gtk.AboutDialog(transient_for=self.window,modal=True,program_name='Memory Rescue',version=version(),website=REPOSITORY,website_label=self._('Project website'),authors=['Italo (italomlp)'],logo_icon_name='io.github.memoryrescue')
+  dialog.present()
  def tray_available(self,available):
-  if not available:
-   self.set_message('Tray host unavailable. Memory Rescue is still running; reopen it from the application menu.')
+  self.tray_notice.set_text('' if available else self._('Tray host unavailable. Memory Rescue is still running; reopen it from the application menu.'))
  def request_quit(self):
   self.window.present()
   if self.quitting:return

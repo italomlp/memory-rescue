@@ -79,3 +79,7 @@ Persistence testing covers failed writes before commit. The exceptional case of 
 ## 0.1.4 follow-up — 2026-11-03
 
 Ubuntu 24.04 CI passed Rust, Python, GTK, D-Bus, GNOME 46 workspace and package checks. In a disposable Ubuntu 24.04.5 VM, two users had real sequential GNOME Wayland sessions and distinct unrelated extension settings. Purge refused while a logged-out user's settings remained unresolved; after each user became active, the original enabled and disabled lists were restored and purge removed the application's files, state and processes. The test also verified recovery after removal was initiated with the controller stopped, and confirmed that the corrected package installs its `gjs` dependency. See the [implementation record](implementation/2026-10-29-workspaces.md) for details and the forced X11 crash limitation.
+
+## 0.1.8 validation status
+
+On a disposable Ubuntu 24.04.5 AMD64 Incus VM with 4 GiB RAM, the locally built package installed successfully; the controller was active, reported 0.1.8 and defaulted to observation, and both icon files and the packaged version were present. A checksum-verified 0.1.7 installation was upgraded to 0.1.8 with observation mode retained, then purged successfully. This headless check did not validate the installed GNOME launcher or tray appearance. Local Rust tests, formatting, Clippy, isolated D-Bus, tray and GTK smoke checks passed. ARM64 CI, ARM64 installation and workload acceptance remain pending. No real pressure test was performed for 0.1.8.

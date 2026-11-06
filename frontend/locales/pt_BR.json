@@ -122,5 +122,7 @@
   "Recovery record awaiting scope reconciliation": "Registro de recuperação aguardando reconciliação do escopo",
   "Frozen outside Memory Rescue": "Pausado fora do Memory Rescue",
   "Connecting to controller…": "Conectando ao controlador…",
-  "Workspace extension settings restored. Retry Uninstall Completely.": "Configurações da extensão da área de trabalho restauradas. Tente novamente Desinstalar completamente."
+  "Workspace extension settings restored. Retry Uninstall Completely.": "Configurações da extensão da área de trabalho restauradas. Tente novamente Desinstalar completamente.",
+  "About": "Sobre",
+  "Project website": "Site do projeto"
 }

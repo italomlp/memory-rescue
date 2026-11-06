@@ -1,6 +1,6 @@
 # Distribution and platform support
 
-Memory Rescue currently ships an experimental Ubuntu 24.04+ amd64 Debian package. The controller is a privileged host service, with systemd and cgroups v2, PSI, system D-Bus and polkit integration. The GTK frontend and optional GNOME Shell extension have separate desktop and session requirements. A package building successfully does not establish that intervention, recovery, upgrades or removal are safe on a platform. See [validation](validation.md) for evidence and open limitations.
+Memory Rescue targets experimental Ubuntu 24.04+ amd64 and arm64 Debian packages starting with 0.1.8. The controller is a privileged host service, with systemd and cgroups v2, PSI, system D-Bus and polkit integration. The GTK frontend and optional GNOME Shell extension have separate desktop and session requirements. A package building successfully does not establish that intervention, recovery, upgrades or removal are safe on a platform. See [validation](validation.md) for evidence and open limitations.
 
 ## Packaging decision
 
@@ -17,6 +17,7 @@ Native host packages are the initial direction. A future change in architecture 
 | Candidate | Packaging direction | Work before support claims |
 |---|---|---|
 | Ubuntu 24.04+ amd64 | Existing `.deb` | Complete constrained-pressure, crash/recovery, multi-session and workload acceptance in disposable VMs. |
+| Ubuntu 24.04+ arm64 | Native `.deb` planned in 0.1.8 release workflow | Verify the native CI build and complete independent installation, recovery, and workload acceptance in an ARM64 VM. |
 | Debian and Ubuntu derivatives | Evaluate native Debian packages per release | Verify dependency versions, service and desktop integration, upgrade and purge; do not assume derivative compatibility. |
 | Fedora Workstation | Evaluate RPM and Fedora service packaging | Test SELinux policy, package lifecycle, GNOME version, dependencies and cgroup/session layouts in a VM. |
 | Arch Linux | Evaluate native package build and distribution policy | Test rolling dependency and GNOME changes, package lifecycle and session layouts in a VM. |
