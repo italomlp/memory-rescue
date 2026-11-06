@@ -63,4 +63,4 @@ See [architecture](architecture.md) for detection thresholds and [uninstall](uni
 
 ## About Memory Rescue
 
-Select **About** in the application window to see the installed version, developer credit, and a link to the project repository. The desktop launcher and tray use the Memory Rescue icon.
+Select **About** in the application window to see the installed version, developer credit, and a link to the project repository together in one dialog. The desktop launcher and tray use the Memory Rescue icon.

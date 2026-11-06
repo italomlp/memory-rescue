@@ -83,3 +83,7 @@ Ubuntu 24.04 CI passed Rust, Python, GTK, D-Bus, GNOME 46 workspace and package 
 ## 0.1.8 validation status
 
 On a disposable Ubuntu 24.04.5 AMD64 Incus VM with 4 GiB RAM, the locally built package installed successfully; the controller was active, reported 0.1.8 and defaulted to observation, and both icon files and the packaged version were present. A checksum-verified 0.1.7 installation was upgraded to 0.1.8 with observation mode retained, then purged successfully. This headless check did not validate the installed GNOME launcher or tray appearance. Local Rust tests, formatting, Clippy, isolated D-Bus, tray and GTK smoke checks passed. GitHub Actions run 42252527237 passed Rust, frontend, isolated D-Bus, tray, GTK, GNOME integration, Debian package installation and purge checks on native Ubuntu 24.04 AMD64 and ARM64 runners. Independent ARM64 workload acceptance remains pending. No real pressure test was performed for 0.1.8.
+
+## 0.1.9 validation status
+
+Local checks passed for the Rust suite, formatting and Clippy, Python suite, isolated tray and GTK smoke tests. The GTK test checks that version, developer credit and project link appear together in the About window. The icon previews were reviewed before implementation; installed GNOME panel appearance remains to be verified in a desktop session.

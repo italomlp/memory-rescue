@@ -19,7 +19,7 @@ Start a new manual run on the same `main` commit with **retry** selected only if
 Download the release assets and verify before installing:
 
 ```sh
-version=0.1.8
+version=0.1.9
 gh release download "v$version" --repo italomlp/memory-rescue
 sha256sum --check SHA256SUMS
 sudo apt install "./memory-rescue_${version}_$(dpkg --print-architecture).deb"

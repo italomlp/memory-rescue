@@ -30,10 +30,15 @@ class Smoke(Rescue):
    self.tray_available(True);assert not self.tray_notice.get_visible() and 'keep this' in self.message.get_text()
    self.show_about()
    from gi.repository import Gtk
-   dialogs=[w for w in Gtk.Window.get_toplevels() if isinstance(w,Gtk.AboutDialog)]
-   from app_metadata import version
-   assert dialogs and dialogs[-1].get_version()==version() and dialogs[-1].get_authors()==['Italo (italomlp)']
-   assert dialogs[-1].get_website()=='https://github.com/italomlp/memory-rescue'
+   from app_metadata import version, REPOSITORY
+   dialogs=[w for w in Gtk.Window.get_toplevels() if w is not self.window and w.get_title()==self._('About Memory Rescue')]
+   assert dialogs and not isinstance(dialogs[-1],Gtk.AboutDialog)
+   box=dialogs[-1].get_child();widgets=[];child=box.get_first_child()
+   while child:widgets.append(child);child=child.get_next_sibling()
+   labels=[w.get_label() for w in widgets if isinstance(w,Gtk.Label)]
+   assert version() in labels and 'Italo (italomlp)' in labels
+   assert any(isinstance(w,Gtk.LinkButton) and w.get_uri()==REPOSITORY for w in widgets)
+   assert not any(isinstance(w,Gtk.Button) and w.get_label()=='Credits' for w in widgets)
    dialogs[-1].destroy()
    assert 'workspace' in self.integration_label.get_text().lower()
    self.integration_notice_message.set('Workspace integration {operation} failed: {error}',operation='setup',error='test failure');self.update_integration();assert 'test failure' in self.integration_label.get_text();self.integration_notice_message.clear();self.update_integration()
