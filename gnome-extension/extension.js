@@ -18,9 +18,9 @@ export default class MemoryRescueExtension extends Extension {
         this.bus = Gio.DBus.session;
         this.owned = new Set();
         this.ownership = {
-            has: window => !!window.key && this.owned.has(window.key),
-            remember: window => this.recordOwnership(window, true),
-            forget: window => this.recordOwnership(window, false),
+            has: (window, kind) => !!window.key && this.owned.has(this.ownershipKey(window, kind)),
+            remember: (window, kind) => this.recordOwnership(window, kind, true),
+            forget: (window, kind) => this.recordOwnership(window, kind, false),
         };
         this.policy = new WorkspacePolicy(this.ownership);
         this.statusObject = Gio.DBusExportedObject.wrapJSObject(STATUS_XML, this);
@@ -65,12 +65,17 @@ export default class MemoryRescueExtension extends Extension {
         }
     }
 
-    recordOwnership(window, owned) {
+    ownershipKey(window, kind) {
+        return kind === 'above' ? `/above${window.key}` : window.key;
+    }
+
+    recordOwnership(window, kind, owned) {
         if (!window.key) return;
-        if (owned) this.owned.add(window.key); else this.owned.delete(window.key);
+        const key = this.ownershipKey(window, kind);
+        if (owned) this.owned.add(key); else this.owned.delete(key);
         this.bus.emit_signal(null, '/io/github/memoryrescue/Shell',
             'io.github.memoryrescue.WorkspaceOwner1', 'OwnershipChanged',
-            new GLib.Variant('(sb)', [window.key, owned]));
+            new GLib.Variant('(sb)', [key, owned]));
     }
 
     call(destination, path, iface, method, parameters, replyType, done) {
@@ -170,6 +175,9 @@ export default class MemoryRescueExtension extends Extension {
             get normal() { return window.get_window_type() === Meta.WindowType.NORMAL; },
             get transient() { return window.get_transient_for() !== null; },
             get parent() { return extension.windows.get(window.get_transient_for())?.wrapper || null; },
+            isAbove: () => window.is_above(),
+            makeAbove: () => window.make_above(),
+            unmakeAbove: () => window.unmake_above(),
             isSticky: () => window.is_on_all_workspaces(),
             stick: () => window.stick(),
             unstick: () => window.unstick(),

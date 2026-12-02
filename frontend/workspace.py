@@ -127,7 +127,7 @@ class WorkspacePublisher:
 
     def _ownership(self, connection, sender, path, interface, signal, parameters):
         key, owned = parameters.unpack()
-        if not isinstance(key, str) or not key.startswith('/') or len(key) > 256 or type(owned) is not bool:
+        if not isinstance(key, str) or not key.startswith('/') or len(key) > 262 or type(owned) is not bool:
             return
         if owned:
             self.owned_windows.add(key)
