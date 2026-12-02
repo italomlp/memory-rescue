@@ -34,12 +34,15 @@ export default class Probe extends Extension {
     find(title) { return global.get_window_actors().map(a => a.meta_window).find(w => w && w.get_title() === title); }
     Inspect(title) {
         const w = this.find(title);
-        return w ? JSON.stringify({pid: w.get_pid(), app: w.get_gtk_application_id(), wm: w.get_wm_class(), sticky: w.is_on_all_workspaces(), minimized: w.minimized, workspace: w.get_workspace()?.index(), active: global.workspace_manager.get_active_workspace_index(), visibleOnActive: w.located_on_workspace(global.workspace_manager.get_active_workspace())}) : '';
+        return w ? JSON.stringify({pid: w.get_pid(), app: w.get_gtk_application_id(), wm: w.get_wm_class(), sticky: w.is_on_all_workspaces(), above: w.is_above(), stack: global.get_window_actors().findIndex(a => a.meta_window === w), minimized: w.minimized, workspace: w.get_workspace()?.index(), active: global.workspace_manager.get_active_workspace_index(), visibleOnActive: w.located_on_workspace(global.workspace_manager.get_active_workspace())}) : '';
     }
     Act(title, action) {
         const w = this.find(title);
         if (!w) return false;
         if (action === 'minimize') w.minimize();
+        else if (action === 'activate') w.activate(global.get_current_time());
+        else if (action === 'above') w.make_above();
+        else if (action === 'unabove') w.unmake_above();
         else if (action === 'stick') w.stick();
         else if (action === 'unstick') w.unstick();
         else if (action === 'switch-first') global.workspace_manager.get_workspace_by_index(0).activate(global.get_current_time());

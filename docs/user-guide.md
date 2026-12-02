@@ -4,7 +4,7 @@ Choose **System**, **English**, or **Português (Brasil)** under Settings → La
 
 ## Tray, closing and quitting
 
-During mandatory recovery, the bundled GNOME Shell extension keeps the recovery window on all workspaces and restores it if minimized. Once the window can be hidden, it returns to normal workspace behavior. The status line reports when the extension is unavailable or still waiting for GNOME to discover it. After a first installation, discovery may require signing out and in; the package does not restart the desktop. Automatic setup currently supports GNOME 46 and 50 with an existing, unredirected default user dconf database. Other profiles retain ordinary window behavior.
+During mandatory recovery, the bundled GNOME Shell extension keeps the recovery window and its confirmation dialogs on all workspaces, above ordinary windows, and restores them if minimized. The previous always-on-top state is preserved and restored when recovery ends. This depends on the extension and does not guarantee visibility above privileged system surfaces or every full-screen application. Once the window can be hidden, it returns to normal workspace behavior. The status line reports when the extension is unavailable or still waiting for GNOME to discover it. After a first installation, discovery may require signing out and in; the package does not restart the desktop. Automatic setup currently supports GNOME 46 and 50 with an existing, unredirected default user dconf database. Other profiles retain ordinary window behavior.
 
 In a GNOME 46 X11 test, forcibly killing the Shell left application windows in orphaned Mutter frames, so cross-workspace recovery could not be re-established. If the window is unavailable, use the recovery commands below.
 

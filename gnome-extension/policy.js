@@ -26,13 +26,17 @@ export class WorkspacePolicy {
     track(window) {
         if (!this.eligible(window) || this.windows.has(window))
             return false;
-        this.windows.set(window, {applied: !!this.ownership?.has(window), releasing: false});
+        this.windows.set(window, {applied: !!this.ownership?.has(window, 'sticky'), releasing: false,
+            aboveApplied: !!this.ownership?.has(window, 'above'), aboveReleasing: false});
         this.apply(window);
         return true;
     }
 
     forget(window) {
-        if (this.windows.has(window)) this.ownership?.forget(window);
+        if (this.windows.has(window)) {
+            this.ownership?.forget(window, 'sticky');
+            this.ownership?.forget(window, 'above');
+        }
         this.windows.delete(window);
     }
 
@@ -50,12 +54,18 @@ export class WorkspacePolicy {
             return;
         if (this.state === 'mandatory') {
             entry.releasing = false;
+            entry.aboveReleasing = false;
             if (!window.isSticky()) {
                 entry.applied = true;
                 // Record intent before touching the window so a surviving UI
                 // can reconcile it if the Shell disappears immediately after.
-                this.ownership?.remember(window);
+                this.ownership?.remember(window, 'sticky');
                 window.stick();
+            }
+            if (!window.isAbove()) {
+                entry.aboveApplied = true;
+                this.ownership?.remember(window, 'above');
+                window.makeAbove();
             }
             if (window.isMinimized())
                 window.unminimize();
@@ -69,18 +79,34 @@ export class WorkspacePolicy {
             if (!window.isSticky()) {
                 entry.applied = false;
                 entry.releasing = false;
-                this.ownership?.forget(window);
+                this.ownership?.forget(window, 'sticky');
             }
         }
-        // Unknown never changes workspace state: controller may have disconnected.
+        if (this.state === 'normal' && entry.aboveApplied) {
+            if (window.isAbove() && !entry.aboveReleasing) {
+                entry.aboveReleasing = true;
+                window.unmakeAbove();
+            }
+            if (!window.isAbove()) {
+                entry.aboveApplied = false;
+                entry.aboveReleasing = false;
+                this.ownership?.forget(window, 'above');
+            }
+        }
+        // Unknown never changes window state: controller may have disconnected.
     }
 
     close() {
         this.state = 'unknown';
         for (const [window, entry] of this.windows) {
-            if (entry.applied && this.eligible(window)) {
+            if (!this.eligible(window)) continue;
+            if (entry.applied) {
                 window.unstick();
-                if (!window.isSticky()) this.ownership?.forget(window);
+                if (!window.isSticky()) this.ownership?.forget(window, 'sticky');
+            }
+            if (entry.aboveApplied) {
+                window.unmakeAbove();
+                if (!window.isAbove()) this.ownership?.forget(window, 'above');
             }
         }
         this.windows.clear();

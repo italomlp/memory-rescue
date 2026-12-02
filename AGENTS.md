@@ -5,6 +5,7 @@ Memory Rescue is an experimental Linux memory-pressure recovery tool. Its Ubuntu
 ## Working here
 
 - Follow the user's instructions and review the relevant documentation before changing behavior.
+- Name new branches for their purpose using a meaningful, descriptive name; do not include the agent name in the branch name.
 - Preserve verified per-user scope targeting, identity revalidation, pause ownership, recovery controls, and guarded uninstall. Never target broad slices or infer isolation from application names.
 - Preserve existing kernel and systemd OOM protections. Pausing alone does not free memory. Treat automatic termination as a bounded emergency fallback.
 - Do not deliberately exhaust the working desktop's memory. Use isolated buses, disposable scopes, or a constrained VM for disruptive tests. Ask before changing host settings or installing packages unless already authorized.

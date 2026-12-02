@@ -57,7 +57,10 @@ try:
     from workspace import read_integration_status
     wait('frontend reports active integration', lambda: read_integration_status()[2] == 101)
     state('mandatory')
-    wait('mandatory window sticky', lambda: inspect('Recovery test')['sticky'])
+    wait('mandatory window sticky and above', lambda: inspect('Recovery test')['sticky'] and inspect('Recovery test')['above'])
+    act('Unrelated test', 'activate')
+    wait('recovery remains above focused window', lambda: inspect('Recovery test')['stack'] > inspect('Unrelated test')['stack'])
+    assert not inspect('Unrelated test')['above']
     wait('ownership recorded by frontend', lambda: call('io.github.memoryrescue.UI', '/io/github/memoryrescue/Workspace',
         'io.github.memoryrescue.Workspace1', 'GetOwnedWindows', reply='(as)')[0])
     bus.emit_signal(None, '/io/github/memoryrescue/Shell', 'io.github.memoryrescue.WorkspaceOwner1',
@@ -75,6 +78,7 @@ try:
     call('io.github.memoryrescue.UI', '/test/memoryrescue/Fixture', 'test.memoryrescue.Fixture', 'OpenDialog')
     confirmation = wait('recovery confirmation dialog', lambda: inspect('Recovery confirmation'))
     assert confirmation['pid'] == procs[0].pid and confirmation['visibleOnActive'], confirmation
+    wait('confirmation above', lambda: inspect('Recovery confirmation')['above'])
     act('Recovery test', 'switch-first')
     wait('confirmation follows recovery to workspace 1', lambda: inspect('Recovery confirmation')['active'] == 0 and inspect('Recovery confirmation')['visibleOnActive'])
     act('Recovery test', 'switch')
@@ -84,7 +88,7 @@ try:
     act('Unrelated test', 'minimize')
     wait('unrelated window stays minimized', lambda: inspect('Unrelated test')['minimized'])
     state('normal')
-    wait('normal window unstick', lambda: not inspect('Recovery test')['sticky'])
+    wait('normal window restored', lambda: not inspect('Recovery test')['sticky'] and not inspect('Recovery test')['above'])
     act('Recovery test', 'minimize')
     wait('normal window remains minimized', lambda: inspect('Recovery test')['minimized'])
     state('mandatory')
@@ -95,11 +99,13 @@ try:
     state('normal')
     wait('normal clears previous sticky', lambda: not inspect('Recovery test')['sticky'])
     act('Recovery test', 'stick')
+    act('Recovery test', 'above')
     state('mandatory')
     wait('pre-sticky recovery', lambda: inspect('Recovery test')['sticky'])
     state('normal')
     time.sleep(.5)
-    assert inspect('Recovery test')['sticky'], 'preexisting sticky state lost'
+    assert inspect('Recovery test')['sticky'] and inspect('Recovery test')['above'], 'preexisting window state lost'
+    act('Recovery test', 'unabove')
     if os.environ.get('MEMORY_RESCUE_RESTART_TEST') == '1':
         assert os.environ.get('MEMORY_RESCUE_SHELL_BACKEND') == 'x11'
         assert os.environ.get('DBUS_SESSION_BUS_ADDRESS', '').startswith('unix:path=/tmp/dbus-')
