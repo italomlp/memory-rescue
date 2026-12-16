@@ -1,6 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {WorkspacePolicy} from './policy.js';
 
@@ -12,6 +13,10 @@ const DBUS_PATH = '/org/freedesktop/DBus';
 const STATUS_XML = `<node><interface name="io.github.memoryrescue.WorkspaceIntegration1">
   <method name="GetStatus"><arg type="s" direction="out"/></method>
 </interface></node>`;
+const INVENTORY_XML = `<node><interface name="io.github.memoryrescue.ApplicationInventory1">
+  <method name="GetWindows"><arg type="s" direction="out"/></method>
+</interface></node>`;
+const INVENTORY_LIMIT = 512;
 
 export default class MemoryRescueExtension extends Extension {
     enable() {
@@ -25,6 +30,9 @@ export default class MemoryRescueExtension extends Extension {
         this.policy = new WorkspacePolicy(this.ownership);
         this.statusObject = Gio.DBusExportedObject.wrapJSObject(STATUS_XML, this);
         this.statusObject.export(this.bus, '/io/github/memoryrescue/WorkspaceIntegration');
+        this.inventoryObject = Gio.DBusExportedObject.wrapJSObject(INVENTORY_XML, this);
+        this.inventoryObject.export(this.bus, '/io/github/memoryrescue/ApplicationInventory');
+        this.windowProcesses = new WeakMap();
         this.generation = 0;
         this.serial = 0;
         this.windows = new Map();
@@ -47,6 +55,8 @@ export default class MemoryRescueExtension extends Extension {
         }
         this.policy.close();
         this.statusObject.unexport();
+        this.inventoryObject.unexport();
+        this.windowProcesses = null;
         this.windows.clear();
         this.policy = null;
     }
@@ -56,6 +66,43 @@ export default class MemoryRescueExtension extends Extension {
         for (const window of this.policy.windows.keys())
             if (this.policy.eligible(window)) return 'active';
         return 'unavailable';
+    }
+
+    GetWindows() {
+        const tracker = Shell.WindowTracker.get_default();
+        const windows = [];
+        for (const actor of global.get_window_actors()) {
+            const window = actor.get_meta_window();
+            if (!window || window.get_window_type() !== Meta.WindowType.NORMAL || window.get_transient_for())
+                continue;
+            if (windows.length === INVENTORY_LIMIT)
+                return JSON.stringify({windows, truncated: true});
+            // AppInfo supplies a desktop label. A window-backed app can use
+            // the window title as its name, so never read its Shell label.
+            const info = tracker.get_window_app(window)?.get_app_info();
+            const pid = window.get_pid();
+            const windowClass = window.get_wm_class() ?? '';
+            const process = this.windowProcesses.get(window);
+            if (pid > 0 && !process) {
+                try {
+                    const [, bytes] = GLib.file_get_contents(`/proc/${pid}/stat`);
+                    const stat = new TextDecoder().decode(bytes);
+                    const start = stat.slice(stat.lastIndexOf(')') + 1).trim().split(/\s+/)[19];
+                    if (start)
+                        this.windowProcesses.set(window, {pid, start});
+                } catch (_) { /* A disappearing window can still be listed. */ }
+            }
+            const observed = this.windowProcesses.get(window);
+            windows.push({
+                window: window.get_stable_sequence(),
+                pid,
+                start: observed?.pid === pid ? observed.start : null,
+                desktop_id: info?.get_id()?.slice(0, 256) ?? null,
+                name: info?.get_display_name()?.slice(0, 256) ?? null,
+                window_class: /^[A-Za-z][A-Za-z0-9_.+-]{0,79}$/.test(windowClass) ? windowClass : null,
+            });
+        }
+        return JSON.stringify({windows, truncated: false});
     }
 
     unsubscribe() {

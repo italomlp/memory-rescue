@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Offline GTK integration: real widgets, no privileged controller or host pressure."""
-import sys,types,copy,threading,os,tempfile
+import sys,types,copy,threading,os,tempfile,time
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'frontend'))
 def forbidden(*args,**kwargs):raise RuntimeError('Offline GTK test: controller calls disabled')
@@ -64,6 +64,23 @@ class Smoke(Rescue):
    assert 'preview:1' in children(self.list)
    self.fixture['applications'][2]['eligible']=True;self.render(copy.deepcopy(self.fixture))
    assert self.other.get_expanded() and 'preview:3' in children(self.list) and not children(self.other_list)
+   inventory_fixture=copy.deepcopy(self.fixture)
+   inventory_fixture['applications'][2].update(eligible=False,members=[{'pid':42,'start':12}])
+   inventory_fixture['window_inventory']={
+    'windows':[{'window':1,'pid':42,'start':'12','desktop_id':'files.desktop','name':'Files'},
+               {'window':2,'pid':99,'start':'20','desktop_id':None,'name':None}],
+    'starts':{42:12,99:20},'truncated':False,'at':time.monotonic(),
+   }
+   self.render(inventory_fixture)
+   assert 'preview:1' in children(self.list), 'owned pause was hidden by window inventory'
+   assert 'preview:3' in children(self.list) and 'Files' in self.rows['preview:3']['label'].get_text()
+   assert self.rows['preview:3']['buttons'].get_first_child() is None
+   assert 'inventory:window:2' in children(self.list)
+   assert 'No matching controller group' in self.rows['inventory:window:2']['sub'].get_text()
+   inventory_fixture['window_inventory']['at']-=4
+   self.render(inventory_fixture)
+   assert 'inventory:window:2' not in children(self.list) and 'preview:1' in children(self.list)
+   self.render(copy.deepcopy(self.fixture))
    # Polling does not overwrite edited controls; success/failure feedback is explicit.
    self.auto.set_active(False);assert self.settings.dirty
    self.render(copy.deepcopy(self.fixture));assert not self.auto.get_active() and 'Unsaved changes' in self.settings_label.get_text()

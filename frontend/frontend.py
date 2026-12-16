@@ -4,15 +4,17 @@ os.environ['PYTHONDONTWRITEBYTECODE']='1'
 import gi
 gi.require_version('Gtk','4.0')
 from gi.repository import Gtk,Gio,GLib
-from ui_model import format_bytes,actions_for,may_dismiss,may_quit,recovery_text,application_groups,SettingsDraft,home_status,status_warning,TranslatableNotice
+from ui_model import format_bytes,actions_for,action_reasons,may_dismiss,may_quit,recovery_text,application_groups,SettingsDraft,home_status,status_warning,TranslatableNotice
 import client
+from inventory import fresh_inventory, inventory_rows, read_windows
 from app_metadata import version, REPOSITORY
 from i18n import Translator, load_preference, save_preference
+APPLICATION_ID='io.github.memoryrescue.UI'
 LABELS={'pause':'Pause','resume':'Resume','quit':'Quit','force-quit':'Force Quit'}
 MODE_LABELS={'observe':'Monitoring only','pause':'Automatic pause','emergency':'Emergency force-quit'}
 class Rescue(Gtk.Application):
  def __init__(self):
-  super().__init__(application_id='io.github.memoryrescue.UI',flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+  super().__init__(application_id=APPLICATION_ID,flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
   self.connect('activate',self.activate_ui);self.connect('command-line',self.command_line)
   self.connection_error_detail='';self.notice=TranslatableNotice();self.integration_notice_message=TranslatableNotice();self.translator=Translator(load_preference());self._=self.translator.gettext;self.window=None;self.snapshot={};self.polling=False;self.rows={};self.previous_mode=None;self.required=False;self.tray=None;self.connected=False;self.quitting=False;self.settings=SettingsDraft();self.updating_controls=False;self.applying=False;self.session_id=None;self.main_limit=100;self.other_limit=100;self.status_generation=0;self.lifecycle=threading.Lock();self.workspace=None;self.integration=(True,None,None);self.integration_polling=False;self.integration_action=False;self.integration_setup_attempted=False;self.integration_restore_attempted=False;self.integration_controller=None;self.integration_error='';self.integration_retries={'setup':0,'restore':0}
  def command_line(self,app,cmd):
@@ -58,6 +60,7 @@ class Rescue(Gtk.Application):
   self.more_other=Gtk.Button(label='Show more processes');self.more_other.connect('clicked',lambda *_:self.load_more(False));other_box.append(self.more_other);self.other.set_child(other_box)
   self.more_main=Gtk.Button(label='Show more applications');self.more_main.connect('clicked',lambda *_:self.load_more(True))
   list_title=Gtk.Label(label='Applications',xalign=0);list_title.add_css_class('heading');home.append(list_title)
+  self.inventory_notice=Gtk.Label(xalign=0,wrap=True);self.inventory_notice.add_css_class('dim-label');home.append(self.inventory_notice)
   home.append(self.list);home.append(self.more_main);home.append(self.other)
   scroll=Gtk.ScrolledWindow(vexpand=True);scroll.set_child(home);self.pages.add_named(scroll,'home')
   settings=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_top=8,margin_bottom=12)
@@ -209,6 +212,7 @@ class Rescue(Gtk.Application):
   def job():
    try:
     result=self.read_status()
+    result['window_inventory']=read_windows()
     GLib.idle_add(self.deliver_status,result,generation)
    except Exception as e:GLib.idle_add(self.connection_error,str(e))
   threading.Thread(target=job,daemon=True).start();return True
@@ -217,6 +221,7 @@ class Rescue(Gtk.Application):
   self.update_integration()
   if self.workspace:self.workspace.disconnect()
   if self.tray:self.tray.update(self.snapshot,False)
+  self.render_lists(self.snapshot)
   self.warning.set_text(status_warning({},False,self._)+' '+text);self.close_button.set_sensitive(False);self.recovery.set_text(recovery_text(self.snapshot,False,self._)[0]);self.stability.set_fraction(0);self.apply_button.set_sensitive(False);return False
  def render(self,status,refresh=False):
   if not refresh:self.polling=False
@@ -248,25 +253,44 @@ class Rescue(Gtk.Application):
   self.required=mandatory
   return False
  def sort_rows(self,a,b):
-  ka=(not a.owned,-a.memory,a.ident);kb=(not b.owned,-b.memory,b.ident)
+  ka=(not a.owned,not a.is_window,-a.memory,a.ident);kb=(not b.owned,not b.is_window,-b.memory,b.ident)
   return (ka>kb)-(ka<kb)
  def load_more(self,main):
   if main:self.main_limit+=100
   else:self.other_limit+=100
   self.render_lists(self.snapshot)
  def render_lists(self,status):
-  main,other=application_groups(status.get('applications',[]),status)
-  self.other.set_label(self._('Other processes — no available actions ({count})',count=len(other)))
+  groups=status.get('applications',[])
+  inventory=fresh_inventory(status.get('window_inventory')) if self.connected else None
+  if inventory is None:
+   main,other=application_groups(groups,status)
+   self.other.set_label(self._('Other processes — no available actions ({count})',count=len(other)))
+   inventory_notice=self._('Showing process groups. The GNOME window inventory is unavailable.')
+  else:
+   main,unused=inventory_rows(groups,inventory)
+   recovery,other=application_groups(unused,status)
+   main.extend(group for group in recovery if group.get('owned'))
+   other.extend(group for group in recovery if not group.get('owned'))
+   other.sort(key=lambda group:(-group.get('memory',0),group['id']))
+   self.other.set_label(self._('Other process groups ({count})',count=len(other)))
+   inventory_notice=self._('The window inventory is incomplete. Review process groups for actions.') if inventory['truncated'] else ''
+  self.inventory_notice.set_text(inventory_notice)
+  self.inventory_notice.set_visible(bool(inventory_notice))
+  main.sort(key=lambda app:(not app.get('owned'),app.get('window_count') is None,-app.get('memory',0),app['id']))
   focus=self.window.get_focus()
   focused_row=focus.get_ancestor(Gtk.ListBoxRow) if focus else None
   focused_id=getattr(focused_row,'ident',None)
   shown=main[:self.main_limit];ids={a['id'] for a in shown}
   shown += [a for a in main if (a.get('owned') or a['id']==focused_id) and a['id'] not in ids]
   targets=[(a,self.list) for a in shown]
-  if self.other.get_expanded():targets += [(a,self.other_list) for a in other[:self.other_limit]]
+  if self.other.get_expanded():
+   shown_other=other[:self.other_limit]
+   other_ids={a['id'] for a in shown_other}
+   shown_other += [a for a in other if a['id']==focused_id and a['id'] not in other_ids]
+   targets += [(a,self.other_list) for a in shown_other]
   wanted={a['id'] for a,_ in targets}
   # Retain existing collapsed rows for expansion/focus stability, but drop exited groups.
-  all_ids={a['id'] for a in status.get('applications',[])}
+  all_ids={a['id'] for a in main+other}
   for ident in list(self.rows):
    row=self.rows[ident]['row'];parent=row.get_parent()
    if ident not in wanted and (parent==self.list or self.other.get_expanded() or ident not in all_ids):
@@ -278,7 +302,7 @@ class Rescue(Gtk.Application):
  def render_row(self,app,status,target):
   ident=app['id'];r=self.rows.get(ident)
   if not r:
-   row=Gtk.ListBoxRow();row.memory=app.get('memory',0);row.ident=ident;row.owned=bool(app.get('owned'))
+   row=Gtk.ListBoxRow();row.memory=app.get('memory',0);row.ident=ident;row.owned=bool(app.get('owned'));row.is_window='window_count' in app
    box=Gtk.Box(spacing=12,margin_top=5,margin_bottom=5,margin_start=4,margin_end=4);row.set_child(box)
    label=Gtk.Label(xalign=0,wrap=True);label.add_css_class('heading')
    details=Gtk.Expander(hexpand=True);details.set_label_widget(label);box.append(details)
@@ -289,15 +313,52 @@ class Rescue(Gtk.Application):
   if row.get_parent()!=target:
    row.get_parent().remove(row);target.append(row)
   state=self._('Paused' if app.get('frozen') else 'Pausing' if app.get('owned') else 'Running')
-  r['label'].set_text(self._('{name}  ·  {memory} memory  ·  {state}',name=app['label'],memory=format_bytes(app.get('memory')),state=state))
-  reasons={'shared_scope':'Shared service/session group; not an isolated application scope','empty_or_mixed_credentials':'Empty or mixed-credential scope','membership_unavailable':'Membership could not be fully inspected','recovery_awaiting_reconciliation':'Recovery record awaiting scope reconciliation','frozen_externally':'Frozen outside Memory Rescue'}
-  code=app.get('reason_code');reason=self._(reasons[code]) if code in reasons else app.get('reason') or (self._('No supported actions for this group') if not actions_for(app,status) else '')
-  extra=(' — '+reason if reason else '')
+  name=app.get('label') or self._('Unidentified window')
+  if app.get('window_class'):
+   name=self._('{name} ({window_class})',name=name,window_class=app['window_class'])
+  if 'window_count' in app:
+   count=app['window_count']
+   windows=self._('{count} window' if count==1 else '{count} windows',count=count)
+   title=self._('{name}  ·  {windows}',name=name,windows=windows)
+   if 'memory' in app:
+    title=self._('{title}  ·  {memory} in scope  ·  {state}',title=title,memory=format_bytes(app['memory']),state=state)
+  else:
+   title=self._('{name}  ·  {memory} memory  ·  {state}',name=name,memory=format_bytes(app.get('memory')),state=state)
+  r['label'].set_text(title)
+  reasons={
+   'shared_scope':'Shared service/session group; not an isolated application scope',
+   'empty_or_mixed_credentials':'Empty or mixed-credential scope',
+   'membership_unavailable':'Membership could not be fully inspected',
+   'recovery_awaiting_reconciliation':'Recovery record awaiting scope reconciliation',
+   'frozen_externally':'Frozen outside Memory Rescue',
+   'inventory_unmatched':'No matching controller group for this window.',
+   'inventory_ambiguous':'The windows share a group or span several groups. Review the process groups for available actions.',
+   'inventory_partial':'Some windows have no unique matching group. Review the process groups for available actions.',
+   'inventory_unidentified':'GNOME could not identify this application. Review the process groups for available actions.',
+   'inventory_incomplete':'The window inventory is incomplete. Review the process groups for available actions.',
+  }
+  code=app.get('reason_code')
+  details=[]
+  if 'unit' in app:
+   details.append(self._('Scope: {scope}\nSwap: {swap}',scope=app['unit'],swap=format_bytes(app.get('swap'))))
+   details.append(self._('Actions affect this scope and can affect several windows or documents.'))
+  if app.get('observed_units'):
+   details.append(self._('Observed groups: {groups}',groups=', '.join(app['observed_units'])))
+  reason=self._(reasons[code]) if code in reasons else app.get('reason')
+  if reason:details.append(reason)
   if app.get('owned'):
    projected=max(0,(status.get('sample') or {}).get('available',0)-app.get('swap',0))
-   extra+=self._(' — If all swapped pages return: ~{amount} headroom; new allocations excluded.',amount=format_bytes(projected))
-  r['sub'].set_text(self._('Scope: {scope}\nSwap: {swap}',scope=app['unit'],swap=format_bytes(app.get('swap')))+extra)
+   details.append(self._('If all swapped pages return: ~{amount} headroom; new allocations excluded.',amount=format_bytes(projected)))
   actions=actions_for(app,status)
+  unavailable=action_reasons(app,status,self.connected)
+  by_reason={}
+  for action,reason in unavailable.items():
+   by_reason.setdefault(reason,[]).append(self._(LABELS[action]))
+  for reason,labels in by_reason.items():
+   details.append(self._('{action}: {reason}',action=', '.join(labels),reason=self._(reason)))
+  if 'quit' in actions and 'quit' not in unavailable:
+   details.append(self._('Quit asks the application to close. The application handles any save prompt.'))
+  r['sub'].set_text('\n'.join(details))
   if actions!=r['actions']:
    while r['buttons'].get_first_child():r['buttons'].remove(r['buttons'].get_first_child())
    for action in actions:
@@ -306,12 +367,11 @@ class Rescue(Gtk.Application):
     r['buttons'].append(b)
    r['actions']=actions
   child=r['buttons'].get_first_child()
-  mandatory=bool(status.get('dialog_required') and status.get('can_close') is not True)
   for action in actions:
-   child.set_label(self._(LABELS[action]));child=child.get_next_sibling()
-  child=r['buttons'].get_first_child()
-  while child:
-   child.set_sensitive(ident not in status.get('pending',[]) and not (mandatory and child.get_label()==self._(LABELS['pause'])))
+   child.set_label(self._(LABELS[action]))
+   reason=unavailable.get(action)
+   child.set_sensitive(reason is None)
+   child.set_tooltip_text(self._(reason) if reason else None)
    child=child.get_next_sibling()
  def confirm(self,title,text,callback):
   dialog=Gtk.MessageDialog(transient_for=self.window,modal=True,message_type=Gtk.MessageType.WARNING,buttons=Gtk.ButtonsType.CANCEL,text=title,secondary_text=text)
@@ -422,4 +482,7 @@ class Rescue(Gtk.Application):
     if p.returncode:raise RuntimeError(p.stderr.strip() or 'Uninstall did not complete. Resolve paused applications and retry.')
    self.work(job)
   self.confirm(self._('Uninstall Memory Rescue completely?'),self._('New intervention will stop. Resolve all tool-paused applications first. Services, settings, state and owned logs will be removed. Existing system memory configuration is preserved.'),run)
-if __name__=='__main__':raise SystemExit(Rescue().run(sys.argv))
+if __name__=='__main__':
+ # GDK uses the program name for X11 WM_CLASS. Match the desktop entry's StartupWMClass.
+ GLib.set_prgname(APPLICATION_ID)
+ raise SystemExit(Rescue().run(sys.argv))
