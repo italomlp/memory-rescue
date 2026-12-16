@@ -1,20 +1,24 @@
 # Validation record
 
-## 0.20.0 application inventory — development validation
+## 0.2.0 lightweight frontend — development validation
+
+The AMD64 development package ran on Ubuntu 24.04.5 in the Incus desktop VM. Saving `memory-rescue renderer cairo` and restarting `memory-rescue-ui.service` applied the Cairo renderer; the open interface measured 31.5 MiB PSS. The resident frontend started without creating a GTK window, opened on `memory-rescue show`, destroyed its window on Hide without stopping `memory-rescue-ui.service`, and automatically reopened the recovery window when a disposable application scope was paused. Resume cleared the pause and ownership with zero owned pauses or pending actions remaining. On a local AMD GPU Ubuntu Wayland desktop, the open interface measured 47.1 MiB PSS (88.2 MiB RSS, no GPU/Mesa/Vulkan driver loaded) with Cairo versus 62.4 MiB PSS (144.7 MiB RSS) with Automatic, and ~38.6 MiB PSS while hidden. Local GTK smoke, window-layout, and Python unit suites passed.
+
+## 0.2.0 application inventory — development validation
 
 The AMD64 development package ran on Ubuntu 24.04.5 in the Incus desktop VM. In GNOME 46 Wayland and X11 sessions, the GTK list showed Text Editor, Files and Terminal by desktop name. Text Editor had a verified dedicated scope. Files and Terminal mapped to services and offered no scope actions. After pausing the disposable Text Editor scope, disabling the Shell extension returned the GTK frontend to its process-group view and kept Resume visible. Resume thawed the scope and cleared ownership. The tests ended with zero owned pauses and pending actions. The VM returned to its original 0.1.10 installation and Wayland login.
 
 Private GNOME Shell 50.1 tests passed with native Wayland and XWayland GTK clients. The inventory returned live process identities, did not use window titles as labels, and disappeared when the extension was disabled. These isolated GNOME 50 tests did not run the controller. Frontend tests cover unmatched windows, shared and multiple scopes, stale process identities, incomplete snapshots, action blockers and owned recovery entries. This evidence does not establish complete application coverage or validate actions on individual processes or services.
 
-## 0.20.0 memory-pressure screenshots
+## 0.2.0 memory-pressure screenshots
 
 The 4 GiB Incus VM ran the installed AMD64 development package in GNOME 46 X11. Before adding pressure, the GTK list showed Text Editor and Document Viewer with actions in separate eligible scopes. Files and Terminal appeared in the list without actions. The expanded Files row showed the shared D-Bus service as its reason.
 
-The two graphical scopes included bounded memory helpers of 416 MiB and 352 MiB. A separate guest system service with a runtime limit allocated up to 943 MiB. With temporary low and recovery floors of 1,152 and 1,344 MiB, the controller reported pressure and automatically paused both verified scopes. The capture showed about 750 MiB available, two paused applications, and recovery controls. The controller reported no automatic termination. After capture, the helpers were stopped and the original thresholds, pause mode and Wayland session were restored. The VM kept 0.20.0 with zero owned pauses and pending actions. This demonstration used custom thresholds and does not establish behavior at the defaults.
+The two graphical scopes included bounded memory helpers of 416 MiB and 352 MiB. A separate guest system service with a runtime limit allocated up to 943 MiB. With temporary low and recovery floors of 1,152 and 1,344 MiB, the controller reported pressure and automatically paused both verified scopes. The capture showed about 750 MiB available, two paused applications, and recovery controls. The controller reported no automatic termination. After capture, the helpers were stopped and the original thresholds, pause mode and Wayland session were restored. The VM kept the development build with zero owned pauses and pending actions. This demonstration used custom thresholds and does not establish behavior at the defaults.
 
-## 0.20.0 Memory Rescue window identity
+## 0.2.0 Memory Rescue window identity
 
-Reinstalled the corrected 0.20.0 AMD64 package on the Incus VM. GNOME 46 in both Wayland and X11 associated the resident frontend's window with `io.github.memoryrescue.desktop` and reported the Memory Rescue display name. The matching `memory-rescue-ui.service` row remained ineligible. The X11 capture was taken after the named row appeared in GTK. At the end of the test the corrected package remained installed and the VM returned to Wayland.
+Reinstalled the corrected AMD64 development package on the Incus VM. GNOME 46 in both Wayland and X11 associated the resident frontend's window with `io.github.memoryrescue.desktop` and reported the Memory Rescue display name. The matching `memory-rescue-ui.service` row remained ineligible. The X11 capture was taken after the named row appeared in GTK. At the end of the test the corrected package remained installed and the VM returned to Wayland.
 
 ## Installed 0.1.10 AMD64 Quit regression — December 16, 2026
 

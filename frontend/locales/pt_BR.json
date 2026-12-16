@@ -158,5 +158,10 @@
   "New pauses are unavailable during recovery or removal.": "Novas pausas ficam indisponíveis durante recuperação ou desinstalação.",
   "Quit asks the application to close. The application handles any save prompt.": "Encerrar solicita que o aplicativo feche. O próprio aplicativo exibe o aviso de salvamento quando necessário.",
   "Some windows have no unique matching group. Review the process groups for available actions.": "Algumas janelas não têm um grupo correspondente inequívoco. Consulte os grupos de processos para ver as ações disponíveis.",
-  "{name} ({window_class})": "{name} ({window_class})"
+  "{name} ({window_class})": "{name} ({window_class})",
+  "Renderer": "Renderizador",
+  "Automatic": "Automático",
+  "Cairo (low memory)": "Cairo (baixo consumo)",
+  "Renderer changes take effect after restarting the interface.": "A mudança de renderizador entra em vigor após reiniciar a interface.",
+  "Renderer preference could not be saved: {error}": "Não foi possível salvar a preferência de renderização: {error}"
 }

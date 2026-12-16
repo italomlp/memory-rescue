@@ -158,5 +158,10 @@
   "New pauses are unavailable during recovery or removal.": "New pauses are unavailable during recovery or removal.",
   "Quit asks the application to close. The application handles any save prompt.": "Quit asks the application to close. The application handles any save prompt.",
   "Some windows have no unique matching group. Review the process groups for available actions.": "Some windows have no unique matching group. Review the process groups for available actions.",
-  "{name} ({window_class})": "{name} ({window_class})"
+  "{name} ({window_class})": "{name} ({window_class})",
+  "Renderer": "Renderer",
+  "Automatic": "Automatic",
+  "Cairo (low memory)": "Cairo (low memory)",
+  "Renderer changes take effect after restarting the interface.": "Renderer changes take effect after restarting the interface.",
+  "Renderer preference could not be saved: {error}": "Renderer preference could not be saved: {error}"
 }

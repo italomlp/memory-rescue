@@ -1,5 +1,9 @@
 # Architecture and detection
 
+## Frontend lifetime and renderer
+
+The per-user frontend and tray remain resident and continue polling the controller while no GTK window exists. It creates the GTK window on an explicit open request or when mandatory recovery requires presentation. The user's renderer preference is stored separately from intervention policy: `auto` is the default and `cairo` selects the lightweight Cairo renderer. `memory-rescue renderer [auto|cairo]` reads or updates that preference. Renderer changes apply after the frontend restarts, for example with `systemctl --user restart memory-rescue-ui.service`.
+
 ## Detection defaults
 
 250 ms host samples; 1 s application scans. Intervene at sustained available RAM below max(512 MiB,5%) for 2 s; or below10% with >5% full PSI over1s; or below10% with exhaustion estimated within5s. Emergency requires headroom below max(256 MiB,2%) plus >10% full PSI or estimated exhaustion within1s. Rank by resident anonymous memory, then recent growth. Automatic terminations are limited to two attempts per incident, across all opted-in sessions, at least one second apart; failed attempts conservatively consume the allowance. Allowance resets only after60s of stable recovery.

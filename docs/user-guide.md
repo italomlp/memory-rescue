@@ -2,13 +2,15 @@
 
 Choose **System**, **English**, or **Português (Brasil)** under Settings → Language. System follows the session language, using Brazilian Portuguese for Portuguese locales and English for unsupported languages. The choice applies immediately and is saved separately for each user; it does not change intervention settings.
 
+Under Settings → Renderer, choose **Automatic** or **Cairo (low memory)**. Automatic is the default and selects the normal GTK renderer. Cairo uses the lightweight Cairo renderer. This preference is per-user and takes effect after restarting the frontend; for example, run `systemctl --user restart memory-rescue-ui.service`. The CLI can read or set the preference with `memory-rescue renderer` or `memory-rescue renderer auto|cairo`.
+
 ## Tray, closing and quitting
 
 During mandatory recovery, the bundled GNOME Shell extension keeps the recovery window and its confirmation dialogs on all workspaces, above ordinary windows, and restores them if minimized. The previous always-on-top state is preserved and restored when recovery ends. This depends on the extension and does not guarantee visibility above privileged system surfaces or every full-screen application. Once the window can be hidden, it returns to normal workspace behavior. The status line reports when the extension is unavailable or still waiting for GNOME to discover it. After a first installation, discovery may require signing out and in; the package does not restart the desktop. Automatic setup currently supports GNOME 46 and 50 with an existing, unredirected default user dconf database. Other profiles retain ordinary window behavior.
 
 In a GNOME 46 X11 test, forcibly killing the Shell left application windows in orphaned Mutter frames, so cross-workspace recovery could not be re-established. If the window is unavailable, use the recovery commands below.
 
-Closing the window leaves the controller and resident frontend running. The tray indicator shows the current mode, paused-app count and controller disconnection. Its menu offers **Open Memory Rescue** and **Quit Memory Rescue**.
+The controller and frontend remain resident and keep contacting the controller while the GTK window is absent. The GTK window is created when explicitly opened from the tray/application menu or when mandatory recovery requires it. Closing the window leaves the resident frontend, tray indicator and controller contact running. The tray indicator shows the current mode, paused-app count and controller disconnection. Its menu offers **Open Memory Rescue** and **Quit Memory Rescue**.
 
 Quit suspends automatic intervention for your user and exits the frontend. It refuses to exit if paused applications or your pending actions need attention. Your saved mode and thresholds stay unchanged: reopening or the next graphical login restores them. A controller restart during the same boot retains the suspension. Other users and the shared controller are unaffected. The service does not restart after a normal quit; uninstall remains a separate operation.
 
