@@ -6,14 +6,14 @@ Memory Rescue aims to bring Linux a memory-recovery experience similar to macOS 
 
 ## Install and start
 
-For Ubuntu 24.04 or later with systemd, cgroups v2 and GNOME, download the amd64 Debian package from [Releases](https://github.com/italomlp/memory-rescue/releases), then:
+For Ubuntu 24.04 or later with systemd, cgroups v2 and GNOME, download the `amd64` or `arm64` Debian package from [Releases](https://github.com/italomlp/memory-rescue/releases), then:
 
 ```sh
-sudo apt install ./memory-rescue_VERSION_amd64.deb
+sudo apt install ./memory-rescue_VERSION_ARCH.deb
 memory-rescue show
 ```
 
-Replace `VERSION` with the version in the downloaded filename.
+Replace `VERSION` and `ARCH` (`amd64` or `arm64`) with the values in the downloaded filename.
 
 The app starts in observation mode. Review its application groups before enabling automatic pausing or emergency termination. The tray menu opens or quits the app.
 
