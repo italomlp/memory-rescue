@@ -13,13 +13,15 @@ test -x "$root/usr/bin/memory-rescue-controller"
 test -f "$root/usr/share/dbus-1/system.d/io.github.memoryrescue.Controller.conf"
 test -f "$root/usr/share/gnome-shell/extensions/memory-rescue@io.github.memoryrescue/extension.js"
 test -f "$root/usr/share/doc/memory-rescue/docs/user-guide.md"
+test ! -d "$root/usr/share/doc/memory-rescue/docs/images"
 test -f "$root/usr/lib/memory-rescue/locales/en.json"
 test -f "$root/usr/lib/memory-rescue/locales/pt_BR.json"
 /usr/bin/python3 - "$root/usr/share/doc/memory-rescue" <<'PY'
 import re, sys
 from pathlib import Path
 root = Path(sys.argv[1])
-for target in re.findall(r'\]\(([^)]+)\)', (root / 'README.md').read_text()):
+# Verify document links exist in the installed package; README screenshots stay repository-only.
+for target in re.findall(r'(?<!!)\[[^\]]*\]\(([^)]+)\)', (root / 'README.md').read_text()):
     if '://' in target or target.startswith('#'):
         continue
     if not (root / target.split('#', 1)[0]).is_file():

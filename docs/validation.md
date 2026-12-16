@@ -1,5 +1,9 @@
 # Validation record
 
+## 0.2.1 README screenshots — December 16, 2026
+
+Installed the released `0.2.1` AMD64 package (SHA-256 verified) on the Ubuntu 24.04.5 LTS Incus desktop VM (GNOME 46 Wayland, `1280×800`, English UI) and captured four screenshots stored under `docs/images/` (repository-only, excluded from `.deb` packaging): home monitoring with open GNOME applications (`Text Editor`, `Document Viewer`, `Files`, `Terminal`, `Memory Rescue`), mandatory recovery under controlled pressure (`low_floor=1850 MiB`, `recover_floor=2050 MiB`, two bounded app scopes plus a temporary 750 MiB pressure helper), settings, and the `0.2.1` About dialog. Desktop settings, thresholds, and files were restored afterward with zero owned pauses and zero pending actions remaining.
+
 ## Pre-publication security hardening — December 16, 2026
 
 Built the AMD64 Debian package from `bugfix/pre-publication-security-hardening`, verified its SHA-256 before and after transfer to the Ubuntu 24.04.5 Incus desktop VM, and installed it with `dpkg -i`. Both `memory-rescue-controller.service` and `memory-rescue-ui.service` started cleanly with zero controller journal errors. `systemctl show` and `systemd-analyze security` confirmed the added unit restrictions (`PrivateDevices`, `ProtectClock`, `ProtectHostname`, `LockPersonality`, `MemoryDenyWriteExecute`, `RestrictRealtime`, `RestrictNamespaces`, `RestrictSUIDSGID`, `SystemCallArchitectures=native`; overall exposure `4.1 OK`). `pkaction` confirmed all three separated Polkit actions (`configure`, `uninstall`, and `pkexec.uninstall`) registered with `allow_active=auth_admin`, and unauthorized `SetMode` and `PrepareUninstall` calls were denied.

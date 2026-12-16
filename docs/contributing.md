@@ -5,7 +5,7 @@ Memory Rescue is experimental. Read the [architecture](architecture.md), [decisi
 ## Workflow
 
 1. Open an issue or discuss significant changes before investing in them. Branch from `main` in your fork or a short-lived repository branch.
-2. Make focused changes and update relevant documentation. Do not commit credentials, process arguments, environments, runtime state, raw host logs or build artifacts.
+2. Make focused changes and update relevant documentation. Do not commit credentials, process arguments, environments, runtime state, raw host logs or build artifacts. Repository-only README screenshots live under `docs/images/` (captured in a clean VM without personal data) and are intentionally excluded from the `.deb` package.
 3. Run the checks applicable to your change using [development instructions](development.md). Pull requests and pushes to `main` also run CI; explain any checks you could not run.
 4. Open a pull request against `main`, describing the problem, changes, validation and remaining risks. Address review and CI feedback before merging. Multiple PRs may accumulate between releases.
 
