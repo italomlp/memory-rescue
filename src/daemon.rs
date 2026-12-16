@@ -49,6 +49,17 @@ pub struct Shared {
     pub logger: SyncSender<(u32, String, String, String)>,
 }
 impl State {
+    pub fn prune_quit_at(&mut self, now: f64) {
+        let live: BTreeSet<&str> = self
+            .apps
+            .values()
+            .flatten()
+            .map(|app| app.id.as_str())
+            .chain(self.saved.paused.keys().map(String::as_str))
+            .collect();
+        self.quit_at
+            .retain(|id, &mut at| (now >= at && now - at < 10.) || live.contains(id.as_str()));
+    }
     pub fn recovery_summary(&mut self, uid: u32, now: f64) -> Recovery {
         let cfg = self.saved.users.get(&uid).cloned().unwrap_or_default();
         let prefix = format!("{uid}:");
@@ -311,6 +322,12 @@ impl Shared {
             .filter(|id| id.starts_with(&prefix))
             .cloned()
             .collect();
+        let quit_at: BTreeMap<_, _> = s
+            .quit_at
+            .iter()
+            .filter(|(id, _)| id.starts_with(&prefix))
+            .map(|(id, &at)| (id.clone(), at))
+            .collect();
         let recovery = s.recovery_summary(uid, now);
         let can_close = recovery.can_hide;
         let p = s.policies.get(&uid);
@@ -323,7 +340,7 @@ impl Shared {
                 apps.push(a)
             }
         }
-        let mut status = json!({"version":env!("CARGO_PKG_VERSION"),"mode":effective,"effective_mode":effective,"configured_mode":cfg.mode,"suspended":s.saved.suspended.contains(&uid),"controller_id":format!("{}:{}",std::process::id(),platform::process_identity(std::process::id()).map(|p|p.start).unwrap_or(0)),"thresholds":cfg.thresholds,"sample":s.sample,"severity":p.map(|p|p.current).unwrap_or_default(),"memory_full_fraction":p.map(|p|p.full_fraction).unwrap_or(0.),"growth_bps":p.map(|p|p.growth_bps).unwrap_or(0.),"runway_seconds":p.and_then(|p|p.runway),"applications":apps,"paused_count":paused,"can_close":can_close,"recovery":recovery,"dialog_required":s.incidents.contains(&uid)||paused>0,"uninstalling":s.saved.uninstalling,"upgrading":s.saved.upgrading,"extension_record":s.saved.extension_records.get(&uid),"active_session":s.active.contains(&uid),"capability_errors":s.errors,"pending":pending,"quit_at":s.quit_at,"kills_this_incident":s.saved.host_budget.kills,"events":s.events.iter().filter(|e|e["uid"]==uid).collect::<Vec<_>>()});
+        let mut status = json!({"version":env!("CARGO_PKG_VERSION"),"mode":effective,"effective_mode":effective,"configured_mode":cfg.mode,"suspended":s.saved.suspended.contains(&uid),"controller_id":format!("{}:{}",std::process::id(),platform::process_identity(std::process::id()).map(|p|p.start).unwrap_or(0)),"thresholds":cfg.thresholds,"sample":s.sample,"severity":p.map(|p|p.current).unwrap_or_default(),"memory_full_fraction":p.map(|p|p.full_fraction).unwrap_or(0.),"growth_bps":p.map(|p|p.growth_bps).unwrap_or(0.),"runway_seconds":p.and_then(|p|p.runway),"applications":apps,"paused_count":paused,"can_close":can_close,"recovery":recovery,"dialog_required":s.incidents.contains(&uid)||paused>0,"uninstalling":s.saved.uninstalling,"upgrading":s.saved.upgrading,"extension_record":s.saved.extension_records.get(&uid),"active_session":s.active.contains(&uid),"capability_errors":s.errors,"pending":pending,"quit_at":quit_at,"kills_this_incident":s.saved.host_budget.kills,"events":s.events.iter().filter(|e|e["uid"]==uid).collect::<Vec<_>>()});
         for app in status["applications"].as_array_mut().unwrap() {
             let code = match app["reason"].as_str().unwrap_or("") {
                 "Shared service/session group; not an isolated application scope" => {
@@ -708,6 +725,7 @@ pub fn start(dir: PathBuf) -> Result<Arc<Shared>> {
         for id in stale {
             s.saved.paused.remove(&id);
         }
+        s.prune_quit_at(platform::uptime());
         drop(s);
         if changed {
             let _ = sh.persist();

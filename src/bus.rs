@@ -4,33 +4,113 @@ use crate::{
     policy::{Mode, Thresholds},
 };
 use std::{
-    collections::BTreeMap,
-    sync::{Arc, OnceLock},
+    collections::{BTreeMap, BTreeSet},
+    fs::OpenOptions,
+    io::Read,
+    os::unix::fs::OpenOptionsExt,
+    path::Path,
+    sync::{Arc, Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 use zbus::{blocking::Connection, fdo, message::Header};
 pub const NAME: &str = "io.github.memoryrescue.Controller";
 pub const PATH: &str = "/io/github/memoryrescue/Controller";
+pub const POLKIT_CONFIGURE: &str = "io.github.memoryrescue.configure";
+pub const POLKIT_UNINSTALL: &str = "io.github.memoryrescue.uninstall";
+const ACTIVE_CACHE_TTL: Duration = Duration::from_secs(1);
+const EXPORT_COOLDOWN: Duration = Duration::from_secs(1);
+const MAX_EVENT_FILE_BYTES: u64 = (1 << 20) + 65_536;
+const MAX_TRACKED_UIDS: usize = 256;
 pub static CONNECTION: OnceLock<Connection> = OnceLock::new();
+static ACTIVE_CACHE: OnceLock<Mutex<BTreeMap<u32, (Instant, bool)>>> = OnceLock::new();
+static EXPORT_LIMIT: OnceLock<Mutex<BTreeMap<u32, Instant>>> = OnceLock::new();
+static AUTH_INFLIGHT: OnceLock<Mutex<BTreeSet<u32>>> = OnceLock::new();
 pub struct Api {
     pub shared: Arc<Shared>,
+}
+struct AuthGuard(u32);
+impl Drop for AuthGuard {
+    fn drop(&mut self) {
+        if let Some(lock) = AUTH_INFLIGHT.get() {
+            if let Ok(mut set) = lock.lock() {
+                set.remove(&self.0);
+            }
+        }
+    }
 }
 fn denied(e: impl std::fmt::Display) -> fdo::Error {
     fdo::Error::AccessDenied(e.to_string())
 }
-fn caller(header: &Header<'_>) -> fdo::Result<u32> {
+fn active_graphical_cached(uid: u32) -> bool {
+    let cache = ACTIVE_CACHE.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let now = Instant::now();
+    {
+        let mut map = cache.lock().unwrap();
+        if let Some(&(at, active)) = map.get(&uid) {
+            if now.saturating_duration_since(at) < ACTIVE_CACHE_TTL {
+                return active;
+            }
+        }
+        if map.len() > MAX_TRACKED_UIDS {
+            map.retain(|_, (at, _)| now.saturating_duration_since(*at) < ACTIVE_CACHE_TTL);
+        }
+    }
+    let active = platform::active_graphical(uid);
+    let mut map = cache.lock().unwrap();
+    if map.len() >= MAX_TRACKED_UIDS {
+        map.retain(|_, (at, _)| now.saturating_duration_since(*at) < ACTIVE_CACHE_TTL);
+    }
+    map.insert(uid, (Instant::now(), active));
+    active
+}
+fn check_export_rate(uid: u32) -> fdo::Result<()> {
+    let lock = EXPORT_LIMIT.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let now = Instant::now();
+    let mut map = lock.lock().unwrap();
+    if let Some(&last) = map.get(&uid) {
+        if now.saturating_duration_since(last) < EXPORT_COOLDOWN {
+            return Err(denied("Event export rate limit exceeded; retry shortly"));
+        }
+    }
+    if map.len() >= MAX_TRACKED_UIDS {
+        map.retain(|_, at| now.saturating_duration_since(*at) < EXPORT_COOLDOWN);
+    }
+    map.insert(uid, now);
+    Ok(())
+}
+fn read_bounded_events(path: &Path) -> Option<String> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mut text = String::new();
+    file.take(MAX_EVENT_FILE_BYTES)
+        .read_to_string(&mut text)
+        .ok()?;
+    Some(text)
+}
+async fn caller(header: &Header<'_>) -> fdo::Result<u32> {
     let sender = header
         .sender()
         .ok_or_else(|| denied("Missing authenticated sender"))?;
     let conn = CONNECTION
         .get()
         .ok_or_else(|| fdo::Error::Failed("Controller is starting".into()))?;
-    let dbus = zbus::blocking::fdo::DBusProxy::new(conn).map_err(denied)?;
+    let dbus = zbus::fdo::DBusProxy::new(conn.inner())
+        .await
+        .map_err(denied)?;
     dbus.get_connection_unix_user(sender.clone().into())
+        .await
         .map_err(denied)
 }
-fn caller_process(header: &Header<'_>) -> fdo::Result<(u32, crate::platform::PidRef)> {
-    let uid = caller(header)?;
-    if !platform::active_graphical(uid) {
+async fn caller_process(header: &Header<'_>) -> fdo::Result<(u32, crate::platform::PidRef)> {
+    let uid = caller(header).await?;
+    if !active_graphical_cached(uid) {
         return Err(denied("An active local graphical session is required"));
     }
     let sender = header
@@ -39,28 +119,39 @@ fn caller_process(header: &Header<'_>) -> fdo::Result<(u32, crate::platform::Pid
     let conn = CONNECTION
         .get()
         .ok_or_else(|| denied("Controller is starting"))?;
-    let dbus = zbus::blocking::fdo::DBusProxy::new(conn).map_err(denied)?;
+    let dbus = zbus::fdo::DBusProxy::new(conn.inner())
+        .await
+        .map_err(denied)?;
     let pid = dbus
         .get_connection_unix_process_id(sender.clone().into())
+        .await
         .map_err(denied)?;
     Ok((uid, platform::process_identity(pid).map_err(denied)?))
 }
-fn authorize(header: &Header<'_>) -> fdo::Result<u32> {
-    let uid = caller(header)?;
+async fn authorize(header: &Header<'_>, action_id: &str) -> fdo::Result<u32> {
+    let uid = caller(header).await?;
     if uid == 0 {
         return Ok(uid);
     };
-    if !platform::active_graphical(uid) {
+    if !active_graphical_cached(uid) {
         return Err(denied("An active local graphical session is required"));
     };
+    let inflight = AUTH_INFLIGHT.get_or_init(|| Mutex::new(BTreeSet::new()));
+    if !inflight.lock().unwrap().insert(uid) {
+        return Err(denied(
+            "An administrator authorization request is already pending",
+        ));
+    }
+    let _guard = AuthGuard(uid);
     let sender = header.sender().unwrap();
     let conn = CONNECTION.get().unwrap();
-    let authority = zbus::blocking::Proxy::new(
-        conn,
+    let authority = zbus::Proxy::new(
+        conn.inner(),
         "org.freedesktop.PolicyKit1",
         "/org/freedesktop/PolicyKit1/Authority",
         "org.freedesktop.PolicyKit1.Authority",
     )
+    .await
     .map_err(denied)?;
     let subject = (
         "system-bus-name",
@@ -70,14 +161,9 @@ fn authorize(header: &Header<'_>) -> fdo::Result<u32> {
     let result: (bool, bool, BTreeMap<String, String>) = authority
         .call(
             "CheckAuthorization",
-            &(
-                subject,
-                "io.github.memoryrescue.configure",
-                details,
-                1u32,
-                "",
-            ),
+            &(subject, action_id, details, 1u32, ""),
         )
+        .await
         .map_err(denied)?;
     if !result.0 {
         return Err(denied("Administrator authorization was not granted"));
@@ -86,7 +172,7 @@ fn authorize(header: &Header<'_>) -> fdo::Result<u32> {
 }
 #[zbus::interface(name = "io.github.memoryrescue.Controller1")]
 impl Api {
-    fn begin_extension_setup(
+    async fn begin_extension_setup(
         &self,
         shell_pid: u32,
         dconf_pid: u32,
@@ -95,7 +181,7 @@ impl Api {
         disabled: bool,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
-        let (uid, process) = caller_process(&header)?;
+        let (uid, process) = caller_process(&header).await?;
         let (db_dir_dev, db_dir_ino) = database;
         if db_dir_dev == 0 || db_dir_ino == 0 {
             return Err(denied("Invalid dconf directory identity"));
@@ -122,26 +208,26 @@ impl Api {
         };
         self.shared.begin_extension(record).map_err(denied)
     }
-    fn finish_extension_setup(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
-        let (uid, process) = caller_process(&header)?;
+    async fn finish_extension_setup(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        let (uid, process) = caller_process(&header).await?;
         self.shared
             .finish_extension(uid, process.pid, process.start)
             .map_err(denied)
     }
-    fn abort_extension_setup(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
-        let (uid, process) = caller_process(&header)?;
+    async fn abort_extension_setup(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        let (uid, process) = caller_process(&header).await?;
         self.shared
             .abort_extension(uid, process.pid, process.start)
             .map_err(denied)
     }
-    fn recover_extension_setup(
+    async fn recover_extension_setup(
         &self,
         shell_pid: u32,
         dconf_pid: u32,
         database: (u64, u64),
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
-        let (uid, process) = caller_process(&header)?;
+        let (uid, process) = caller_process(&header).await?;
         let (db_dir_dev, db_dir_ino) = database;
         let (name, home) =
             crate::integration::verify_processes(uid, process.pid, shell_pid, dconf_pid)
@@ -171,23 +257,23 @@ impl Api {
             .recover_extension(uid, process.pid, process.start)
             .map_err(denied)
     }
-    fn resolve_extension_setup(
+    async fn resolve_extension_setup(
         &self,
         enabled: bool,
         disabled: bool,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
-        let (uid, _) = caller_process(&header)?;
+        let (uid, _) = caller_process(&header).await?;
         self.shared
             .resolve_extension(uid, enabled, disabled)
             .map_err(denied)
     }
-    fn get_status(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<String> {
-        let uid = caller(&header)?;
+    async fn get_status(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<String> {
+        let uid = caller(&header).await?;
         Ok(self.shared.status(uid).to_string())
     }
-    fn set_mode(&self, mode: &str, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
-        let uid = authorize(&header)?;
+    async fn set_mode(&self, mode: &str, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        let uid = authorize(&header, POLKIT_CONFIGURE).await?;
         let mode = match mode {
             "observe" => Mode::Observe,
             "pause" => Mode::Pause,
@@ -200,12 +286,12 @@ impl Api {
         };
         self.shared.configure(uid, mode, None).map_err(denied)
     }
-    fn set_thresholds(
+    async fn set_thresholds(
         &self,
         settings: &str,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
-        let uid = authorize(&header)?;
+        let uid = authorize(&header, POLKIT_CONFIGURE).await?;
         if settings.len() > 4096 {
             return Err(fdo::Error::InvalidArgs("Settings too large".into()));
         };
@@ -226,14 +312,14 @@ impl Api {
             .configure(uid, mode, Some(thresholds))
             .map_err(denied)
     }
-    fn action(
+    async fn action(
         &self,
         target: &str,
         action: &str,
         override_guard: bool,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
-        let uid = caller(&header)?;
+        let uid = caller(&header).await?;
         if target.len() > 100 {
             return Err(denied("Invalid target identity"));
         };
@@ -241,31 +327,31 @@ impl Api {
             .request(uid, target, action, override_guard)
             .map_err(denied)
     }
-    fn dismiss(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
-        let uid = caller(&header)?;
+    async fn dismiss(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        let uid = caller(&header).await?;
         self.shared.dismiss(uid).map_err(denied)
     }
-    fn activate_session(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
-        let uid = caller(&header)?;
-        if !platform::active_graphical(uid) {
+    async fn activate_session(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        let uid = caller(&header).await?;
+        if !active_graphical_cached(uid) {
             return Err(denied("An active local graphical session is required"));
         }
         self.shared.activate_session(uid).map_err(denied)
     }
-    fn prepare_quit(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
-        let uid = caller(&header)?;
+    async fn prepare_quit(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        let uid = caller(&header).await?;
         self.shared.prepare_quit(uid).map_err(denied)
     }
-    fn prepare_uninstall(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
-        authorize(&header)?;
+    async fn prepare_uninstall(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        authorize(&header, POLKIT_UNINSTALL).await?;
         self.shared.prepare_removal().map_err(denied)
     }
-    fn prepare_upgrade(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
-        authorize(&header)?;
+    async fn prepare_upgrade(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        authorize(&header, POLKIT_UNINSTALL).await?;
         self.shared.prepare_upgrade().map_err(denied)
     }
-    fn cancel_uninstall(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
-        authorize(&header)?;
+    async fn cancel_uninstall(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<()> {
+        authorize(&header, POLKIT_UNINSTALL).await?;
         {
             let mut state = self.shared.state.lock().unwrap();
             state.saved.uninstalling = false;
@@ -273,13 +359,13 @@ impl Api {
         }
         self.shared.persist().map_err(denied)
     }
-    fn recover_owned(
+    async fn recover_owned(
         &self,
         target: &str,
         action: &str,
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
-        if caller(&header)? != 0 {
+        if caller(&header).await? != 0 {
             return Err(denied("Independent recovery requires root"));
         }
         if !["resume", "force-quit"].contains(&action) {
@@ -304,11 +390,12 @@ impl Api {
             })
             .map_err(denied)
     }
-    fn export_events(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<String> {
-        let uid = caller(&header)?;
+    async fn export_events(&self, #[zbus(header)] header: Header<'_>) -> fdo::Result<String> {
+        let uid = caller(&header).await?;
+        check_export_rate(uid)?;
         let mut lines = vec![];
         for name in ["events.previous.jsonl", "events.jsonl"] {
-            if let Ok(text) = std::fs::read_to_string(self.shared.dir.join(name)) {
+            if let Some(text) = read_bounded_events(&self.shared.dir.join(name)) {
                 for l in text.lines() {
                     if serde_json::from_str::<serde_json::Value>(l).is_ok_and(|v| v["uid"] == uid) {
                         lines.push(l.to_string())

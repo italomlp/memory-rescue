@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- Scope `quit_at` per user in controller status responses and prune stale entries after scopes exit.
+- Harden the unprivileged native Quit helper with process start-time verification, resource limits (`RLIMIT_AS`, `RLIMIT_NOFILE`, `RLIMIT_CORE`, `RLIMIT_FSIZE`), `PR_SET_DUMPABLE=0`, and bounded timeout reaping.
+- Serve system D-Bus controller methods asynchronously so interactive Polkit prompts do not block status or recovery calls; cache session checks, deduplicate per-UID Polkit requests, and rate-limit and bound `ExportEvents`.
+- Separate Polkit actions for settings, uninstall/upgrade, and `pkexec --uninstall` using `auth_admin` without caching.
+- Add further systemd hardening directives to `memory-rescue-controller.service`, update Debian maintainer metadata, and ship `SECURITY.md`.
+
 ## 0.2.0
 
 - Show GNOME applications and window counts alongside verified process scopes. Explain unavailable actions and preserve access to process groups when the window inventory is unavailable.
