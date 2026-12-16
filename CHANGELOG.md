@@ -3,6 +3,7 @@
 ## 0.20.0 — unreleased
 
 - Show GNOME applications and window counts alongside verified process scopes. Explain unavailable actions and preserve access to process groups when the window inventory is unavailable.
+- Identify the Memory Rescue window by its installed desktop entry in GNOME X11 and Wayland.
 
 ## 0.1.10
 

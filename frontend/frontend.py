@@ -9,11 +9,12 @@ import client
 from inventory import fresh_inventory, inventory_rows, read_windows
 from app_metadata import version, REPOSITORY
 from i18n import Translator, load_preference, save_preference
+APPLICATION_ID='io.github.memoryrescue.UI'
 LABELS={'pause':'Pause','resume':'Resume','quit':'Quit','force-quit':'Force Quit'}
 MODE_LABELS={'observe':'Monitoring only','pause':'Automatic pause','emergency':'Emergency force-quit'}
 class Rescue(Gtk.Application):
  def __init__(self):
-  super().__init__(application_id='io.github.memoryrescue.UI',flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+  super().__init__(application_id=APPLICATION_ID,flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
   self.connect('activate',self.activate_ui);self.connect('command-line',self.command_line)
   self.connection_error_detail='';self.notice=TranslatableNotice();self.integration_notice_message=TranslatableNotice();self.translator=Translator(load_preference());self._=self.translator.gettext;self.window=None;self.snapshot={};self.polling=False;self.rows={};self.previous_mode=None;self.required=False;self.tray=None;self.connected=False;self.quitting=False;self.settings=SettingsDraft();self.updating_controls=False;self.applying=False;self.session_id=None;self.main_limit=100;self.other_limit=100;self.status_generation=0;self.lifecycle=threading.Lock();self.workspace=None;self.integration=(True,None,None);self.integration_polling=False;self.integration_action=False;self.integration_setup_attempted=False;self.integration_restore_attempted=False;self.integration_controller=None;self.integration_error='';self.integration_retries={'setup':0,'restore':0}
  def command_line(self,app,cmd):
@@ -481,4 +482,7 @@ class Rescue(Gtk.Application):
     if p.returncode:raise RuntimeError(p.stderr.strip() or 'Uninstall did not complete. Resolve paused applications and retry.')
    self.work(job)
   self.confirm(self._('Uninstall Memory Rescue completely?'),self._('New intervention will stop. Resolve all tool-paused applications first. Services, settings, state and owned logs will be removed. Existing system memory configuration is preserved.'),run)
-if __name__=='__main__':raise SystemExit(Rescue().run(sys.argv))
+if __name__=='__main__':
+ # GDK uses the program name for X11 WM_CLASS. Match the desktop entry's StartupWMClass.
+ GLib.set_prgname(APPLICATION_ID)
+ raise SystemExit(Rescue().run(sys.argv))
