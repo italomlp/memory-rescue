@@ -1,5 +1,15 @@
 # Validation record
 
+## Installed 0.1.10 AMD64 Quit regression — December 16, 2026
+
+Built the 0.1.10 AMD64 Debian package and verified its SHA-256 before and after transfer to the Ubuntu 24.04.5 Incus VM. The package upgraded the installed 0.1.9 with `dpkg -i`, started the packaged controller unit, and reported 0.1.10 over the system bus. The regression used the installed binary and unit without a service override.
+
+In GNOME 46 X11 and Wayland, Quit opened the GNOME Text Editor save dialog for a disposable unsaved edit. Cancel preserved the edit in the buffer, and a second Quit followed by Save wrote the edit and closed the application. A separate eligible scope without GTK Quit stayed running and returned an action failure in both sessions. The VM remained on 0.1.10 and returned to its original Wayland session.
+
+## Native Quit fix — December 16, 2026
+
+In the Ubuntu 24.04.5 Incus VM, the demo user's session bus rejected a direct connection from root and accepted the same operation as the demo user. The corrected controller ran under the updated systemd service in both GNOME 46 X11 and Wayland. In each session, AT-SPI confirmed an unsaved marker in the GNOME Text Editor buffer. Memory Rescue's Quit opened the application's Cancel, Discard and Save dialog. Cancel kept the edit in the live buffer. A second Quit followed by Save wrote the edit and closed the application. A separate scope without an exported GTK Quit stayed running and produced an action-failed event, with no remaining pauses or pending actions. No memory pressure was induced. The VM's installed controller and original Wayland configuration were restored after the tests.
+
 The initial results below are dated 2026-10-21. Later version-specific results appear in the follow-up sections; they do not imply that every acceptance scenario has passed.
 
 Environment: Ubuntu 26.04.1, kernel 7.0.0-38-generic, systemd259, GNOME/Wayland, Ryzen7 5800X, 32GB installed RAM. Rust1.99.1 installed through mise; Python/GTK bindings provided by Ubuntu. Xvfb was installed through apt for virtual-display tests. The initial apt Rust request was dismissed; no apt Rust toolchain was installed.

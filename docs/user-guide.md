@@ -34,7 +34,7 @@ Resume uses conservative headroom assuming the group's swapped pages might retur
 
 Tool-paused applications appear first; within each group, applications are sorted by current charged RAM, largest first, with live row reordering. Groups without actions live in a collapsed **Other processes** section with reasons. Show-more controls load additional rows; owned pauses and keyboard-focused rows are never hidden by pagination. On Wayland, compositor policies can prevent automatic focus; the application-menu entry remains available. This does not impose a desktop-wide modal lock.
 
-Graceful Quit tries a matching application's exported GTK quit action, then SIGTERM. Force Quit appears after eight seconds for running applications, or immediately for tool-paused ones. Graceful closure is not guaranteed to save work.
+Quit invokes the application's exported GTK Quit action when a matching application owns it. The application handles any save prompt. If native Quit is unavailable, close the application from its own window. Force Quit appears eight seconds after a Quit request for running applications, or immediately for tool-paused ones. Force Quit can discard unsaved work.
 
 ```sh
 memory-rescue status

@@ -584,13 +584,22 @@ pub fn start(dir: PathBuf) -> Result<Arc<Shared>> {
             .event(uid, &action, &id, &detail);
         }
     });
+    let sh = shared.clone();
     thread::spawn(move || {
         for app in nrx {
-            if !native_quit(&app) {
-                for member in &app.members {
-                    let _ = platform::signal_member(member, app.uid, libc::SIGTERM);
-                }
+            let app: Application = app;
+            let result = crate::quit::request(&app);
+            if let Err(e) = result {
+                sh.event(app.uid, "action-failed", &app.id, &format!("quit: {e:#}"));
+            } else {
+                sh.event(
+                    app.uid,
+                    "quit",
+                    &app.id,
+                    "Application received its native Quit request",
+                );
             }
+            sh.state.lock().unwrap().busy.remove(&app.id);
         }
     });
     let sh = shared.clone();
@@ -600,6 +609,9 @@ pub fn start(dir: PathBuf) -> Result<Arc<Shared>> {
             let id = task.app.id.clone();
             let action = task.action.clone();
             let result = execute(&sh, &task);
+            if action == "quit" && result.is_ok() {
+                continue; // The native worker reports completion and clears pending state.
+            }
             sh.state.lock().unwrap().busy.remove(&id);
             if let Err(e) = result {
                 sh.event(uid, "action-failed", &id, &format!("{action}: {e:#}"));
@@ -952,16 +964,11 @@ fn execute(sh: &Shared, t: &Task) -> Result<()> {
             if dir.read("cgroup.freeze")?.trim() == "1" {
                 bail!("Paused applications must be resumed before graceful quit")
             };
-            if sh.native.try_send(t.app.clone()).is_err() {
-                for member in &t.app.members {
-                    let _ = platform::signal_member(member, t.app.uid, libc::SIGTERM);
-                }
-            }
-            sh.state
-                .lock()
-                .unwrap()
-                .quit_at
-                .insert(t.app.id.clone(), platform::uptime());
+            let mut state = sh.state.lock().unwrap();
+            sh.native
+                .try_send(t.app.clone())
+                .map_err(|_| anyhow::anyhow!("Native Quit worker is busy; try again"))?;
+            state.quit_at.insert(t.app.id.clone(), platform::uptime());
         }
         "reclaim" => {
             if !sh
@@ -981,48 +988,4 @@ fn execute(sh: &Shared, t: &Task) -> Result<()> {
         _ => bail!("Unknown operation"),
     }
     Ok(())
-}
-fn native_quit(a: &Application) -> bool {
-    (|| -> Result<bool> {
-        let started = platform::uptime();
-        let address = format!("unix:path=/run/user/{}/bus", a.uid);
-        let conn = zbus::blocking::connection::Builder::address(address.as_str())?.build()?;
-        let dbus = zbus::blocking::fdo::DBusProxy::new(&conn)?;
-        for name in dbus.list_names()? {
-            if platform::uptime() - started > 1. {
-                break;
-            }
-            if name.as_str().starts_with(':') {
-                continue;
-            }
-            let Ok(pid) = dbus.get_connection_unix_process_id(name.clone().into()) else {
-                continue;
-            };
-            if !a
-                .members
-                .iter()
-                .any(|p| p.pid == pid && platform::process_identity(pid).is_ok_and(|now| now == *p))
-            {
-                continue;
-            }
-            let path = format!("/{}", name.as_str().replace('.', "/"));
-            let Ok(proxy) =
-                zbus::blocking::Proxy::new(&conn, name.as_str(), path.as_str(), "org.gtk.Actions")
-            else {
-                continue;
-            };
-            if proxy.call_method("Describe", &("quit",)).is_ok() {
-                let params: Vec<zbus::zvariant::Value<'_>> = vec![];
-                let platform: BTreeMap<String, zbus::zvariant::Value<'_>> = BTreeMap::new();
-                if proxy
-                    .call_method("Activate", &("quit", params, platform))
-                    .is_ok()
-                {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
-    })()
-    .unwrap_or(false)
 }

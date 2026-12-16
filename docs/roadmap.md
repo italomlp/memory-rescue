@@ -7,7 +7,7 @@ The implementation exists; the following acceptance work remains open. Never del
 - [ ] Exercise automatic pause and both emergency termination attempts against disposable applications; verify scope isolation and incident reset.
 - [ ] Exercise frontend/controller crashes during pressure, restart reconciliation and independent failed-controller recovery.
 - [ ] Verify GNOME X11, simultaneous graphical sessions, logout and reboot activation.
-- [ ] Test graceful GTK closure and SIGTERM/force-quit fallback across application families.
+- [ ] Test native GTK Quit, its failure reporting, and explicit Force Quit across application families.
 - [ ] Run representative concurrent workloads, recording host/scope PSI, memory, swap, responsiveness and throughput.
 - [ ] Repeat uninstall during recovery, after crashes and partial installation; compare owned artifacts.
 
