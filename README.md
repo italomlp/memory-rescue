@@ -17,6 +17,35 @@ Replace `VERSION` and `ARCH` (`amd64` or `arm64`) with the values in the downloa
 
 The app starts in observation mode. Review its application groups before enabling automatic pausing or emergency termination. The tray menu opens or quits the app.
 
+## Screenshots
+
+Captured from Memory Rescue `0.2.1` on Ubuntu 24.04.5 LTS (GNOME 46 Wayland). The recovery screenshot uses bounded demo workloads and custom thresholds to illustrate automatic pausing safely; see the [validation record](docs/validation.md) for details and current limitations.
+
+### Monitoring and application inventory
+
+Shows available RAM, current intervention mode, and open GNOME applications paired with verified per-user scopes (`Pause` and `Quit` are offered only for isolated scopes).
+
+![Memory Rescue home view showing available memory, open GNOME applications, and Pause/Quit controls](docs/images/01-home-monitoring.png)
+
+### Automatic pause and mandatory recovery
+
+Under memory pressure, Memory Rescue pauses eligible scopes, switches the tray icon to attention state, keeps the recovery window open until headroom stabilizes for 10 seconds, and puts paused applications first with `Resume` and `Force Quit` actions.
+
+![Memory Rescue mandatory recovery view with two paused applications, memory headroom shortfall, and Resume/Force Quit buttons](docs/images/02-pressure-recovery.png)
+
+### Settings
+
+Configure language, optional low-memory Cairo rendering, opt-in automatic pausing or emergency termination (up to two applications per incident), and diagnostics/uninstall tools.
+
+![Memory Rescue settings view with language, Cairo renderer option, opt-in intervention checkboxes, and diagnostics](docs/images/03-settings.png)
+
+<details>
+<summary>About dialog</summary>
+
+![About Memory Rescue 0.2.1 dialog](docs/images/04-about.png)
+
+</details>
+
 ## Documentation
 
 - [User guide and recovery commands](docs/user-guide.md)
