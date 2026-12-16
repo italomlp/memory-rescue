@@ -1,4 +1,5 @@
 import os,sys,subprocess,tempfile,unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 class CleanupTest(unittest.TestCase):
@@ -25,4 +26,28 @@ class CleanupTest(unittest.TestCase):
    self.assertEqual(self.run_script('postinst',root,'configure').returncode,0)
    self.assertTrue((root/'var/lib/memory-rescue').is_dir())
    self.assertEqual(self.run_script('prerm',root,'remove').returncode,0)
+ def test_polkit_actions_are_separated_and_require_fresh_admin_auth(self):
+  tree=ET.parse(ROOT/'packaging/polkit/io.github.memoryrescue.policy')
+  actions={el.attrib['id']:el for el in tree.findall('action')}
+  self.assertEqual(set(actions),{
+   'io.github.memoryrescue.configure',
+   'io.github.memoryrescue.uninstall',
+   'io.github.memoryrescue.pkexec.uninstall',
+  })
+  for action_id,el in actions.items():
+   with self.subTest(action_id=action_id):
+    defaults=el.find('defaults')
+    self.assertEqual(defaults.findtext('allow_any'),'no')
+    self.assertEqual(defaults.findtext('allow_inactive'),'no')
+    self.assertEqual(defaults.findtext('allow_active'),'auth_admin')
+  pkexec_annotations={a.attrib['key']:a.text for a in actions['io.github.memoryrescue.pkexec.uninstall'].findall('annotate')}
+  self.assertEqual(pkexec_annotations['org.freedesktop.policykit.exec.path'],'/usr/bin/memory-rescue-controller')
+  self.assertEqual(pkexec_annotations['org.freedesktop.policykit.exec.argv1'],'--uninstall')
+ def test_controller_unit_and_control_hardening(self):
+  unit=(ROOT/'packaging/systemd/memory-rescue-controller.service').read_text()
+  for directive in ('NoNewPrivileges=yes','ProtectSystem=strict','PrivateDevices=yes','ProtectClock=yes','ProtectHostname=yes','LockPersonality=yes','MemoryDenyWriteExecute=yes','RestrictRealtime=yes','RestrictNamespaces=yes','RestrictSUIDSGID=yes','SystemCallArchitectures=native','UMask=0077'):
+   with self.subTest(directive=directive):
+    self.assertIn(directive,unit)
+  control=(ROOT/'packaging/debian/control').read_text()
+  self.assertNotIn('@localhost',control)
 if __name__=='__main__':unittest.main()

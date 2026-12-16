@@ -4,6 +4,18 @@
  <action id="io.github.memoryrescue.configure">
   <description>Configure Memory Rescue automatic intervention</description>
   <message>Administrator authentication is required to change Memory Rescue intervention settings.</message>
-  <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+ </action>
+ <action id="io.github.memoryrescue.uninstall">
+  <description>Manage Memory Rescue package removal and upgrade state</description>
+  <message>Administrator authentication is required to manage Memory Rescue package removal or upgrade state.</message>
+  <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+ </action>
+ <action id="io.github.memoryrescue.pkexec.uninstall">
+  <description>Uninstall Memory Rescue completely</description>
+  <message>Administrator authentication is required to uninstall Memory Rescue.</message>
+  <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin</allow_active></defaults>
+  <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/memory-rescue-controller</annotate>
+  <annotate key="org.freedesktop.policykit.exec.argv1">--uninstall</annotate>
  </action>
 </policyconfig>
