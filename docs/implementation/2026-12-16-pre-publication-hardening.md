@@ -24,10 +24,14 @@ Branch: `bugfix/pre-publication-security-hardening` (based on `v0.2.0` / `e6f79f
 - Python unit suite (`unittest discover -s tests -p 'test_*.py'`): 84 run, 73 passed, 11 skipped (display / private-bus)
 - GNOME policy & GSettings tests (`settings-memory.py`, `policy.js`, `restart-policy.js`): passed
 - Native Quit helper binary smoke check under `ulimit -v 131072` (128 MiB): passed startup and stdin JSON parsing
+- Ubuntu 24.04.5 Incus VM live package validation (`memory-rescue_0.2.0_amd64.deb`, SHA-256 verified):
+  - `memory-rescue-controller.service` and `memory-rescue-ui.service` active with zero journal errors; `systemd-analyze security` exposure `4.1 OK`
+  - `pkaction` confirmed `configure`, `uninstall`, and `pkexec.uninstall` registered with `allow_active=auth_admin`; unauthenticated `SetMode` and `PrepareUninstall` denied
+  - `ExportEvents` per-UID cooldown verified (1st ok, immediate 2nd denied, 3rd after 1.1s ok)
+  - Disposable `app.slice` `Gio.Application` scope passed pause, resume, and end-to-end native GTK Quit delivery under the hardened `128 MiB` `RLIMIT_AS` helper
+  - Cross-user `quit_at` isolation confirmed (`demo` saw entry; `nobody` and `root` saw `{}`) and post-exit pruning confirmed
 
 ## Remaining Pre-Publication Items (Manual / Out-of-Code)
 
 - Enable GitHub Private Vulnerability Reporting in repository settings.
-- Decide whether to rewrite historical Git commit author metadata before making the repository public.
 - Evaluate release artifact signing / provenance (Sigstore or GPG) and CI dependency auditing (`cargo audit`) for public releases.
-- Validate the hardened `memory-rescue-controller.service` unit and new Polkit rules in an Ubuntu 24.04 VM.
