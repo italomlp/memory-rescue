@@ -16,6 +16,9 @@ fn main() {
 }
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.len() == 1 && args[0] == "--native-quit-helper" {
+        return memory_rescue::quit::run_helper();
+    }
     if args.first().map(String::as_str) == Some("--snapshot") {
         let uid = unsafe { libc::getuid() };
         println!(

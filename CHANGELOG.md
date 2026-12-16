@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.10
+
+- Use the desktop user's GTK Quit action so the application can show its save prompt. Leave the application running and report a failure when native Quit is unavailable.
+
 ## 0.1.9
 
 - Refine the application and tray icons with a consistent, centered recovery arrow.

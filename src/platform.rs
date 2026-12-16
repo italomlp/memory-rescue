@@ -308,29 +308,6 @@ fn open_checked(a: &Application, owned: bool) -> Result<ControlDir> {
     }
     Ok(dir)
 }
-pub fn signal_member(p: &PidRef, uid: u32, signal: i32) -> Result<()> {
-    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, p.pid, 0) } as i32;
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    let file = unsafe { File::from_raw_fd(fd) };
-    if process_identity(p.pid)? != *p || !same_uid(p.pid, uid) {
-        bail!("process identity changed")
-    }
-    let r = unsafe {
-        libc::syscall(
-            libc::SYS_pidfd_send_signal,
-            file.as_raw_fd(),
-            signal,
-            std::ptr::null::<libc::siginfo_t>(),
-            0,
-        )
-    };
-    if r < 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    Ok(())
-}
 pub fn boot_id() -> String {
     fs::read_to_string("/proc/sys/kernel/random/boot_id")
         .unwrap_or_default()

@@ -106,6 +106,11 @@ pub fn default_profile_matches(environment: &[u8], expected_home: &str) -> Resul
 
 /// Resolve the account using NSS instead of trusting a client-supplied name.
 pub fn account(uid: u32) -> Result<(String, String)> {
+    let (name, home, _) = account_details(uid)?;
+    Ok((name, home))
+}
+
+pub(crate) fn account_details(uid: u32) -> Result<(String, String, u32)> {
     use std::{ffi::CStr, ptr};
     let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
     let mut result = ptr::null_mut();
@@ -127,7 +132,7 @@ pub fn account(uid: u32) -> Result<(String, String)> {
     if name.is_empty() || !Path::new(&home).is_absolute() {
         bail!("Invalid account identity");
     }
-    Ok((name, home))
+    Ok((name, home, pwd.pw_gid))
 }
 
 /// Check both the frontend and the actual Shell use the account's default
