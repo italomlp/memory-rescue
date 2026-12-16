@@ -1,5 +1,11 @@
 # Validation record
 
+## 0.20.0 application inventory — development validation
+
+The AMD64 development package ran on Ubuntu 24.04.5 in the Incus desktop VM. In GNOME 46 Wayland and X11 sessions, the GTK list showed Text Editor, Files and Terminal by desktop name. Text Editor had a verified dedicated scope. Files and Terminal mapped to services and offered no scope actions. After pausing the disposable Text Editor scope, disabling the Shell extension returned the GTK frontend to its process-group view and kept Resume visible. Resume thawed the scope and cleared ownership. The tests ended with zero owned pauses and pending actions. The VM returned to its original 0.1.10 installation and Wayland login.
+
+Private GNOME Shell 50.1 tests passed with native Wayland and XWayland GTK clients. The inventory returned live process identities, did not use window titles as labels, and disappeared when the extension was disabled. These isolated GNOME 50 tests did not run the controller. Frontend tests cover unmatched windows, shared and multiple scopes, stale process identities, incomplete snapshots, action blockers and owned recovery entries. This evidence does not establish complete application coverage or validate actions on individual processes or services.
+
 ## Installed 0.1.10 AMD64 Quit regression — December 16, 2026
 
 Built the 0.1.10 AMD64 Debian package and verified its SHA-256 before and after transfer to the Ubuntu 24.04.5 Incus VM. The package upgraded the installed 0.1.9 with `dpkg -i`, started the packaged controller unit, and reported 0.1.10 over the system bus. The regression used the installed binary and unit without a service override.

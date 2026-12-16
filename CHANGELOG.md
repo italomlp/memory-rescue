@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.0 — unreleased
+
+- Show GNOME applications and window counts alongside verified process scopes. Explain unavailable actions and preserve access to process groups when the window inventory is unavailable.
+
 ## 0.1.10
 
 - Use the desktop user's GTK Quit action so the application can show its save prompt. Leave the application running and report a failure when native Quit is unavailable.

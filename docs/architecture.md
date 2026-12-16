@@ -10,6 +10,12 @@ Close/recovery requires headroom >max(1 GiB,10%), full PSI<1%, for10s. Threshold
 
 The controller dispatches normal Quit through a short-lived helper that runs as the verified scope's user, with the account's primary group and no supplementary groups. The service sandbox exposes `/run/user` through a read-only bind mount so the helper can reach the session bus under normal Unix permissions. It verifies the running scope and addresses GTK Quit to the unique D-Bus owner whose process belongs to that scope. The application decides whether to prompt, save, or remain open. An unavailable or timed-out native call is reported as an action failure and does not trigger a signal fallback.
 
+## Application and process lists
+
+The GNOME extension supplies a bounded, read-only snapshot of ordinary windows on the session bus. It reports desktop metadata and ephemeral window and process identities. It does not collect window titles, process arguments or environments. The frontend matches the observed PID and start time with the live process and the controller's snapshot. A recognized application's row can offer scope controls only if all observed windows resolve to one group and no other observed application shares the group. Ambiguous windows remain visible, and the underlying groups keep their own rows and memory accounting.
+
+The window snapshot expires independently of the controller connection. A missing, stale or incomplete snapshot leaves the process groups accessible. The controller keeps the same action API and independently checks ownership, credentials, scope identity and recovery state before acting on a scope. An isolated-looking service or an individual PID from a window does not become an action target.
+
 ## Implementation and validation boundaries
 
 Tests cover decision policy, ownership/path validation, pinned control-file access, state corruption/symlink handling, dialog action/close rules and GTK rendering/lifecycle on Xvfb. Isolated package-root tests exercise install/remove without changing host services. Real scope integration uses only dedicated harmless test processes. No host-wide memory exhaustion test is permitted.

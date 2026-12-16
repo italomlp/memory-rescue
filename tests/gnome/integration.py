@@ -55,6 +55,18 @@ try:
     env = dict(os.environ, PYTHONPATH=str(here.parents[1] / 'frontend'))
     sys.path.insert(0, env['PYTHONPATH'])
     from workspace import read_integration_status
+    from inventory import read_windows
+    def session_windows():
+        inventory = read_windows()
+        if inventory and {w['pid'] for w in inventory['windows']} >= {p.pid for p in procs}:
+            return inventory
+    inventory = wait('application inventory contains both real Shell windows', session_windows)
+    assert inventory['truncated'] is False
+    for window in inventory['windows']:
+        assert set(window) == {'window', 'pid', 'start', 'desktop_id', 'name', 'window_class'}
+        if window['pid'] in {p.pid for p in procs}:
+            assert window['start'] == str(inventory['starts'][window['pid']])
+            assert window['name'] not in ('Recovery test', 'Unrelated test')
     wait('frontend reports active integration', lambda: read_integration_status()[2] == 101)
     state('mandatory')
     wait('mandatory window sticky and above', lambda: inspect('Recovery test')['sticky'] and inspect('Recovery test')['above'])
@@ -138,6 +150,7 @@ try:
         print('Isolated native X11 Shell replacement recovery passed')
     assert call('org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions',
         'org.gnome.Shell.Extensions', 'DisableExtension', '(s)', ('memory-rescue@io.github.memoryrescue',), '(b)')[0]
+    wait('inventory disappears when the extension is disabled', lambda: read_windows() is None)
     def extension_disabled():
         info, = call('org.gnome.Shell.Extensions', '/org/gnome/Shell/Extensions',
             'org.gnome.Shell.Extensions', 'GetExtensionInfo', '(s)', ('memory-rescue@io.github.memoryrescue',), '(a{sv})')

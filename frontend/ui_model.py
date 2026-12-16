@@ -101,3 +101,34 @@ class TranslatableNotice:
     def clear(self): self.key=None; self.params={}
     def render(self,translate):
         return translate(self.key,**self.params) if self.key is not None else None
+
+
+def action_reasons(app, status, connected):
+    """Advisory blockers for controls. The controller revalidates on use."""
+    actions = ('pause', 'resume', 'quit', 'force-quit')
+    if not connected:
+        return dict.fromkeys(actions, 'Controller unavailable.')
+    if status.get('active_session') is False:
+        return dict.fromkeys(actions, 'An active local graphical session is required.')
+    if app['id'] in status.get('pending', ()):
+        return dict.fromkeys(actions, 'An action is already pending for this scope.')
+    if not app.get('eligible') and not app.get('owned'):
+        return dict.fromkeys(actions, 'No verified application scope for this action.')
+    if app.get('frozen') and not app.get('owned'):
+        return dict.fromkeys(actions, 'This scope is frozen outside Memory Rescue.')
+    reasons = {}
+    if app.get('owned'):
+        reasons['pause'] = 'Memory Rescue already owns this pause.'
+        reasons['quit'] = 'Resume this scope before requesting Quit.'
+    else:
+        reasons['resume'] = 'Memory Rescue does not own a pause for this scope.'
+        if 'force-quit' not in actions_for(app,status):
+            reasons['force-quit'] = 'Request Quit first, then wait eight seconds.'
+        since = status.get('quit_at', {}).get(app['id'])
+        if since is not None and (status.get('sample') or {}).get('at', 0)-since < 8:
+            reasons['quit'] = 'A Quit request was made less than eight seconds ago.'
+    if status.get('capability_errors'):
+        reasons.update(dict.fromkeys(('pause','quit'), 'Intervention unavailable on this platform.'))
+    elif status.get('uninstalling') or status.get('dialog_required') and status.get('can_close') is not True:
+        reasons['pause'] = 'New pauses are unavailable during recovery or removal.'
+    return reasons
