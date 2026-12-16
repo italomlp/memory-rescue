@@ -593,3 +593,85 @@ fn status_exposes_translatable_diagnostics_without_changing_legacy_messages() {
     );
     assert!(status["capability_diagnostics"][2]["code"].is_null());
 }
+
+#[test]
+fn status_filters_quit_at_by_user_and_prunes_stale_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let sh = fixture(dir.path().into());
+    let live_app: memory_rescue::platform::Application =
+        serde_json::from_value(serde_json::json!({
+            "id": "1000:1",
+            "unit": "app-live.scope",
+            "label": "live",
+            "uid": 1000,
+            "relative": "unused",
+            "inode": 1,
+            "memory": 1,
+            "anon": 1,
+            "swap": 0,
+            "growth": 0,
+            "frozen": false,
+            "owned": false,
+            "eligible": true,
+            "reason": "",
+            "members": []
+        }))
+        .unwrap();
+    {
+        let mut s = sh.state.lock().unwrap();
+        s.apps.insert(1000, vec![live_app]);
+        s.quit_at.insert("1000:1".into(), 10.0);
+        s.quit_at.insert("1000:2".into(), 10.0);
+        s.quit_at.insert("1000:3".into(), 25.0);
+        s.quit_at.insert("1001:9".into(), 12.0);
+    }
+    let user_status = sh.status(1000);
+    let user_quit = user_status["quit_at"].as_object().unwrap();
+    assert!(user_quit.contains_key("1000:1"));
+    assert!(user_quit.contains_key("1000:2"));
+    assert!(!user_quit.contains_key("1001:9"));
+
+    let other_status = sh.status(1001);
+    let other_quit = other_status["quit_at"].as_object().unwrap();
+    assert!(other_quit.contains_key("1001:9"));
+    assert!(!other_quit.contains_key("1000:1"));
+
+    {
+        let mut s = sh.state.lock().unwrap();
+        s.prune_quit_at(30.0);
+        assert!(s.quit_at.contains_key("1000:1"));
+        assert!(!s.quit_at.contains_key("1000:2"));
+        assert!(s.quit_at.contains_key("1000:3"));
+        assert!(!s.quit_at.contains_key("1001:9"));
+    }
+}
+
+#[test]
+fn native_quit_matching_requires_both_pid_and_start_time() {
+    use memory_rescue::{platform::PidRef, quit::matches_member};
+    let members = [PidRef {
+        pid: 4242,
+        start: 9001,
+    }];
+    assert!(matches_member(
+        &members,
+        &PidRef {
+            pid: 4242,
+            start: 9001,
+        }
+    ));
+    assert!(!matches_member(
+        &members,
+        &PidRef {
+            pid: 4242,
+            start: 9002,
+        }
+    ));
+    assert!(!matches_member(
+        &members,
+        &PidRef {
+            pid: 4243,
+            start: 9001,
+        }
+    ));
+}

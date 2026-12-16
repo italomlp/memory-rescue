@@ -63,4 +63,15 @@ fn private_bus_authenticates_status_and_rejects_unknown_targets() {
             .call::<_, _, ()>("RecoverOwned", &("missing", "resume"))
             .is_err());
     }
+    let own_uid = unsafe { libc::getuid() };
+    std::fs::write(
+        dir.path().join("events.jsonl"),
+        format!("{{\"uid\":{own_uid},\"action\":\"test\"}}\n{{\"uid\":999999,\"action\":\"foreign\"}}\n"),
+    )
+    .unwrap();
+    let exported: String = proxy.call("ExportEvents", &()).unwrap();
+    assert!(exported.contains("\"action\":\"test\""));
+    assert!(!exported.contains("\"action\":\"foreign\""));
+    // Immediate repeat export hits per-UID cooldown.
+    assert!(proxy.call::<_, _, String>("ExportEvents", &()).is_err());
 }
