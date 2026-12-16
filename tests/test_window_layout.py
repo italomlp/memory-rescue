@@ -23,6 +23,8 @@ class WindowLayoutTest(unittest.TestCase):
   self.app.register(None)
   with patch.object(self.app, 'poll'), patch.object(self.app, 'poll_integration'), patch('gi.repository.GLib.timeout_add'), patch('gi.repository.GLib.timeout_add_seconds'), patch.dict(sys.modules, {'tray': None, 'workspace': None}):
    self.app.activate_ui()
+   self.assertIsNone(self.app.window)
+  self.app.build_window()
  def tearDown(self):
   self.app.window.destroy()
   self.app.quit()

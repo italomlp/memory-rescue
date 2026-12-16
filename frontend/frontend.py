@@ -1,6 +1,11 @@
 #!/usr/bin/python3
 import sys,os,subprocess,threading
 os.environ['PYTHONDONTWRITEBYTECODE']='1'
+from renderer import apply_renderer, load_renderer, save_renderer
+
+if __name__=='__main__':
+ apply_renderer()
+
 import gi
 gi.require_version('Gtk','4.0')
 from gi.repository import Gtk,Gio,GLib
@@ -15,6 +20,7 @@ MODE_LABELS={'observe':'Monitoring only','pause':'Automatic pause','emergency':'
 class Rescue(Gtk.Application):
  def __init__(self):
   super().__init__(application_id=APPLICATION_ID,flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+  self.started=False;self.tray_ready=None;self.notice_error=''
   self.connect('activate',self.activate_ui);self.connect('command-line',self.command_line)
   self.connection_error_detail='';self.notice=TranslatableNotice();self.integration_notice_message=TranslatableNotice();self.translator=Translator(load_preference());self._=self.translator.gettext;self.window=None;self.snapshot={};self.polling=False;self.rows={};self.previous_mode=None;self.required=False;self.tray=None;self.connected=False;self.quitting=False;self.settings=SettingsDraft();self.updating_controls=False;self.applying=False;self.session_id=None;self.main_limit=100;self.other_limit=100;self.status_generation=0;self.lifecycle=threading.Lock();self.workspace=None;self.integration=(True,None,None);self.integration_polling=False;self.integration_action=False;self.integration_setup_attempted=False;self.integration_restore_attempted=False;self.integration_controller=None;self.integration_error='';self.integration_retries={'setup':0,'restore':0}
  def command_line(self,app,cmd):
@@ -22,11 +28,28 @@ class Rescue(Gtk.Application):
   if any(a not in ('--background','--show') for a in arguments[1:]):
    cmd.printerr_literal('Supported options: --background, --show\n');return 2
   self.activate()
-  if '--background' not in arguments or '--show' in arguments:self.window.present()
+  if '--background' not in arguments or '--show' in arguments:self.present_window()
   return 0
  def activate_ui(self,*_):
-  if self.window:return
+  if self.started:return
+  self.started=True
   self.hold()
+  try:
+   from workspace import WorkspacePublisher
+   self.workspace=WorkspacePublisher()
+  except Exception as e:self.set_message('Workspace integration unavailable: {error}',error=str(e))
+  try:
+   from tray import Tray
+   self.tray=Tray(self.present_window,self.request_quit,self.tray_available,self._)
+  except Exception as e:self.set_message('Tray unavailable: {error}',error=str(e))
+  self.poll();GLib.timeout_add(1000,self.poll);self.poll_integration();GLib.timeout_add_seconds(10,self.poll_integration)
+ def present_window(self):
+  self.build_window()
+  if self.connected:self.render(self.snapshot,refresh=True)
+  self.window.present()
+  self.poll()
+ def build_window(self):
+  if self.window:return
   self.window=Gtk.ApplicationWindow(application=self,title='Memory Rescue')
   self.window.set_icon_name('io.github.memoryrescue');self.window.set_default_size(950,700);self.window.connect('close-request',self.close_request)
   outer=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin_top=16,margin_bottom=16,margin_start=20,margin_end=20);self.window.set_child(outer)
@@ -34,6 +57,7 @@ class Rescue(Gtk.Application):
   self.home_button=Gtk.ToggleButton(label='Home');self.home_button.connect('toggled',lambda button:button.get_active() and self.pages.set_visible_child_name('home'));header.append(self.home_button)
   self.settings_button=Gtk.ToggleButton(label='Settings');self.settings_button.set_group(self.home_button);self.settings_button.connect('toggled',lambda button:button.get_active() and self.pages.set_visible_child_name('settings'));header.append(self.settings_button);self.about_button=Gtk.Button(label='About');self.about_button.connect('clicked',self.show_about);header.append(self.about_button);outer.append(header)
   notice_style=Gtk.CssProvider();notice_style.load_from_data(b'frame.important-notice { background-color: rgba(220, 148, 26, 0.20); border: 1px solid rgb(204, 133, 13); border-left: 6px solid rgb(242, 178, 48); border-radius: 8px; } frame.important-notice > border { border: none; }')
+  self.notice_style=notice_style
   Gtk.StyleContext.add_provider_for_display(self.window.get_display(),notice_style,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
   self.notice_panel=Gtk.Frame();self.notice_panel.add_css_class('important-notice');self.notice_panel.set_visible(False);outer.append(self.notice_panel)
   notice=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6,margin_top=12,margin_bottom=12,margin_start=14,margin_end=14);self.notice_panel.set_child(notice)
@@ -72,10 +96,22 @@ class Rescue(Gtk.Application):
   self.settings_label=Gtk.Label(xalign=0,wrap=True);settings.append(self.settings_label)
   self.apply_button=Gtk.Button(label='Apply settings',halign=Gtk.Align.START);self.apply_button.connect('clicked',self.apply_mode);settings.append(self.apply_button)
   settings_scroll=Gtk.ScrolledWindow(vexpand=True);settings_scroll.set_child(settings);self.pages.add_named(settings_scroll,'settings')
-  language_row=Gtk.Box(spacing=10);settings.prepend(language_row)
+  language_row=Gtk.Box(spacing=10);settings.insert_child_after(language_row,heading)
   self.language_label=Gtk.Label(xalign=0);language_row.append(self.language_label)
   self.language_options=Gtk.StringList.new([self._('System'),self._('English'),self._('Português (Brasil)')]);self.language_select=Gtk.DropDown(model=self.language_options);language_row.append(self.language_select)
   self.language_select.set_selected(('system','en','pt_BR').index(self.translator.preference));self.language_select.connect('notify::selected',self.language_changed)
+  renderer_widget=Gtk.Box(spacing=10)
+  self.renderer_label=Gtk.Label(xalign=0)
+  renderer_widget.append(self.renderer_label)
+  self.renderer_options=Gtk.StringList.new([self._('Automatic'),self._('Cairo (low memory)')])
+  self.renderer_select=Gtk.DropDown(model=self.renderer_options)
+  self.renderer_select.set_selected(('auto','cairo').index(load_renderer()))
+  self.renderer_select.connect('notify::selected',self.renderer_changed)
+  renderer_widget.append(self.renderer_select)
+  settings.insert_child_after(renderer_widget,language_row)
+  self.renderer_hint=Gtk.Label(xalign=0,wrap=True)
+  self.renderer_hint.add_css_class('dim-label')
+  settings.insert_child_after(self.renderer_hint,renderer_widget)
   self.pages.connect('notify::visible-child-name',self.sync_navigation);self.home_button.set_active(True)
   self.integration_notice=Gtk.Label(xalign=0,wrap=True);self.integration_notice.add_css_class('dim-label');self.integration_notice.connect('notify::label',lambda label,*_:label.set_visible(bool(label.get_text())));self.integration_notice.set_visible(False);home.insert_child_after(self.integration_notice,self.summary)
   self.maintenance=Gtk.Expander(label='Diagnostics and maintenance');settings.append(self.maintenance)
@@ -86,16 +122,30 @@ class Rescue(Gtk.Application):
   uninstall=Gtk.Button(label='Uninstall Completely',halign=Gtk.Align.START);uninstall.connect('clicked',self.uninstall);maintenance_box.append(uninstall)
   self.translatable_labels=[(self.home_button,'Home'),(self.about_button,'About'),(self.settings_button,'Settings'),(self.notice_title,'Important information'),(self.recovery_title,'Memory recovery'),(self.recovery_hint,'This window can be hidden once the steps below are complete and memory is stable.'),(list_title,'Applications'),(heading,'Settings'),(intro,'Choose what Memory Rescue may do when memory is under pressure.'),(self.auto,'Automatically pause applications'),(self.emergency,'Allow emergency force-quit (up to two apps)'),(helptext,'Pausing stops activity but does not free memory by itself. Force-quitting may cause unsaved work to be lost. All eligible applications use the same policy.'),(self.apply_button,'Apply settings'),(self.language_label,'Language'),(self.maintenance,'Diagnostics and maintenance'),(export,'Export logs'),(uninstall,'Uninstall Completely')]
   bottom=Gtk.Box(spacing=10);spacer=Gtk.Box(hexpand=True);bottom.append(spacer);self.close_button=Gtk.Button(label='Hide window');self.close_button.connect('clicked',lambda *_:self.close_request());bottom.append(self.close_button);outer.append(bottom)
-  self.translatable_labels.append((self.close_button,'Hide window'));self.refresh_language()
-  try:
-   from workspace import WorkspacePublisher
-   self.workspace=WorkspacePublisher()
-  except Exception as e:self.set_message('Workspace integration unavailable: {error}',error=str(e))
-  try:
-   from tray import Tray
-   self.tray=Tray(self.window.present,self.request_quit,self.tray_available,self._)
-  except Exception as e:self.set_message('Tray unavailable: {error}',error=str(e))
-  self.poll();GLib.timeout_add(1000,self.poll);self.poll_integration();GLib.timeout_add_seconds(10,self.poll_integration)
+  self.translatable_labels.extend([
+   (self.close_button,'Hide window'),(self.renderer_label,'Renderer'),
+   (self.renderer_hint,'Renderer changes take effect after restarting the interface.'),
+  ]);self.refresh_language(render_status=False)
+  if self.notice_error:self.message.set_text(self.notice_error)
+  if self.tray_ready is not None:self.tray_available(self.tray_ready)
+  self.updating_controls=True
+  self.auto.set_active(self.settings.mode!='observe')
+  self.emergency.set_active(self.settings.mode=='emergency')
+  self.auto.set_sensitive(not self.applying)
+  self.emergency.set_sensitive(self.auto.get_active() and not self.applying)
+  self.updating_controls=False
+  self.update_settings_label()
+ def renderer_changed(self,*_):
+  selected=self.renderer_select.get_selected()
+  if selected>1:return
+  preference=('auto','cairo')[selected]
+  if preference==load_renderer():return
+  try:save_renderer(preference)
+  except OSError as e:
+   self.renderer_select.handler_block_by_func(self.renderer_changed)
+   self.renderer_select.set_selected(('auto','cairo').index(load_renderer()))
+   self.renderer_select.handler_unblock_by_func(self.renderer_changed)
+   self.set_message('Renderer preference could not be saved: {error}',error=str(e))
  def language_changed(self,*_):
   choices=('system','en','pt_BR');selected=self.language_select.get_selected()
   if selected>=len(choices):return
@@ -108,17 +158,22 @@ class Rescue(Gtk.Application):
    self.language_select.handler_unblock_by_func(self.language_changed)
    self.set_message('Language preference could not be saved: {error}',error=str(e));return
   self.translator.set_language(preference);self.refresh_language()
- def refresh_language(self):
+ def refresh_language(self,render_status=True):
   for widget,text in self.translatable_labels:widget.set_label(self._(text))
   selected=self.language_select.get_selected()
   self.language_select.handler_block_by_func(self.language_changed)
   self.language_options.splice(0,self.language_options.get_n_items(),[self._('System'),self._('English'),self._('Português (Brasil)')])
   self.language_select.set_selected(selected)
   self.language_select.handler_unblock_by_func(self.language_changed)
+  renderer_selected=self.renderer_select.get_selected()
+  self.renderer_select.handler_block_by_func(self.renderer_changed)
+  self.renderer_options.splice(0,2,[self._('Automatic'),self._('Cairo (low memory)')])
+  self.renderer_select.set_selected(renderer_selected)
+  self.renderer_select.handler_unblock_by_func(self.renderer_changed)
   if self.tray:self.tray.language_changed()
   if self.notice.key is not None:self.message.set_text(self.notice.render(self._))
   if self.tray_notice.get_text():self.tray_notice.set_text(self._('Tray host unavailable. Memory Rescue is still running; reopen it from the application menu.'))
-  if self.connected:self.render(self.snapshot,refresh=True)
+  if self.connected and render_status:self.render(self.snapshot,refresh=True)
   else:
    self.update_integration();self.summary.set_text(self._('Connecting to controller…'));self.warning.set_text(status_warning({},False,self._)+(' '+self.connection_error_detail if self.connection_error_detail else ''));self.recovery.set_text(recovery_text(self.snapshot,False,self._)[0]);self.render_lists(self.snapshot)
  def update_notice(self,*_):
@@ -131,6 +186,7 @@ class Rescue(Gtk.Application):
   if page=='home':self.home_button.set_active(True)
   elif page=='settings':self.settings_button.set_active(True)
  def update_integration(self):
+  if self.window is None:return
   from workspace import integration_message
   text=integration_message(*self.integration,self.connected,self._)
   notice=self.integration_notice_message
@@ -192,8 +248,13 @@ class Rescue(Gtk.Application):
    except Exception as e:GLib.idle_add(self.error,str(e))
   threading.Thread(target=job,daemon=True).start()
  def set_message(self,key,**params):
-  self.notice.set(key,**params);self.message.set_text(self.notice.render(self._))
- def error(self,text):self.notice.clear();self.message.set_text(text);return False
+  self.notice_error=''
+  self.notice.set(key,**params)
+  if self.window:self.message.set_text(self.notice.render(self._))
+ def error(self,text):
+  self.notice.clear();self.notice_error=text
+  if self.window:self.message.set_text(text)
+  return False
  def read_status(self):
   with self.lifecycle:
    result=client.status()
@@ -209,10 +270,12 @@ class Rescue(Gtk.Application):
  def poll(self):
   if self.polling:return True
   self.polling=True;generation=self.status_generation
+  visible=self.window is not None and self.window.get_visible()
   def job():
    try:
     result=self.read_status()
-    result['window_inventory']=read_windows()
+    if visible or result.get('dialog_required'):
+     result['window_inventory']=read_windows()
     GLib.idle_add(self.deliver_status,result,generation)
    except Exception as e:GLib.idle_add(self.connection_error,str(e))
   threading.Thread(target=job,daemon=True).start();return True
@@ -221,6 +284,7 @@ class Rescue(Gtk.Application):
   self.update_integration()
   if self.workspace:self.workspace.disconnect()
   if self.tray:self.tray.update(self.snapshot,False)
+  if self.window is None:return False
   self.render_lists(self.snapshot)
   self.warning.set_text(status_warning({},False,self._)+' '+text);self.close_button.set_sensitive(False);self.recovery.set_text(recovery_text(self.snapshot,False,self._)[0]);self.stability.set_fraction(0);self.apply_button.set_sensitive(False);return False
  def render(self,status,refresh=False):
@@ -228,10 +292,14 @@ class Rescue(Gtk.Application):
   self.connected=True;self.snapshot=status
   if status.get('controller_id') and self.integration_controller!=status['controller_id']:
    self.integration_controller=status['controller_id'];self.integration_setup_attempted=False;self.integration_restore_attempted=False;self.integration_retries={'setup':0,'restore':0}
-  self.update_integration()
   self.manage_extension(status)
   if self.workspace:self.workspace.update(status)
   if self.tray:self.tray.update(status)
+  mandatory=bool(status.get('dialog_required') and status.get('can_close') is not True)
+  if self.window is None:
+   if not mandatory:return False
+   self.build_window()
+  self.update_integration()
   s=status.get('sample') or {};pressure=100*status.get('memory_full_fraction',0)
   self.summary.set_text(self._('{available} available of {total}  ·  {status}  ·  {count} paused',available=format_bytes(s.get('available')),total=format_bytes(s.get('total')),status=home_status(status,self._),count=status.get('paused_count',0)))
   self.warning.set_text(status_warning(status,True,self._))
@@ -374,7 +442,7 @@ class Rescue(Gtk.Application):
    child.set_tooltip_text(self._(reason) if reason else None)
    child=child.get_next_sibling()
  def confirm(self,title,text,callback):
-  dialog=Gtk.MessageDialog(transient_for=self.window,modal=True,message_type=Gtk.MessageType.WARNING,buttons=Gtk.ButtonsType.CANCEL,text=title,secondary_text=text)
+  dialog=Gtk.MessageDialog(transient_for=self.window,modal=True,destroy_with_parent=True,message_type=Gtk.MessageType.WARNING,buttons=Gtk.ButtonsType.CANCEL,text=title,secondary_text=text)
   dialog.add_button(self._('Continue'),Gtk.ResponseType.ACCEPT)
   def respond(d,response):
    d.destroy()
@@ -416,18 +484,38 @@ class Rescue(Gtk.Application):
   if mode!='observe':self.confirm(self._('Enable automatic intervention?'),self._('Any eligible application may be paused.')+(self._(' Emergency mode may force-quit up to two applications and lose unsaved work.') if mode=='emergency' else ''),apply)
   else:apply()
  def settings_failed(self,text):
-  self.applying=False;self.set_message('Settings were not saved: {error}',error=text);self.auto.set_sensitive(True);self.emergency.set_sensitive(self.auto.get_active());self.update_settings_label();return False
+  self.applying=False;self.set_message('Settings were not saved: {error}',error=text)
+  if self.window is None:return False
+  self.auto.set_sensitive(True);self.emergency.set_sensitive(self.auto.get_active());self.update_settings_label();return False
  def settings_saved(self,mode):
   self.status_generation+=1
-  self.applying=False;self.settings.saved(mode);self.notice.clear();self.message.set_text('');self.auto.set_sensitive(True);self.emergency.set_sensitive(self.auto.get_active());self.update_settings_label();self.poll();return False
+  self.applying=False;self.settings.saved(mode);self.notice.clear();self.notice_error=''
+  if self.window is None:
+   self.poll();return False
+  self.message.set_text('');self.auto.set_sensitive(True);self.emergency.set_sensitive(self.auto.get_active());self.update_settings_label();self.poll();return False
  def close_request(self,*_):
   if not may_dismiss(self.snapshot):self.set_message('Resolve all tool-paused applications and wait for stable memory before hiding the window.');return True
-  self.work(lambda:client.call('Dismiss'),lambda _:self.hide_window())
+  self.work(lambda:client.call('Dismiss'),lambda _:self.hide_window() if may_dismiss(self.snapshot) else None)
   return True
  def hide_window(self):
-  self.window.set_visible(False);self.required=False
+  if self.window is None:return
+  window=self.window
+  self.window=None
+  self.required=False
+  Gtk.StyleContext.remove_provider_for_display(window.get_display(),self.notice_style)
+  window.destroy()
+  self.rows.clear()
+  self.translatable_labels.clear()
+  self.summary=self.recovery_panel=self.recovery=self.stability=self.integration_notice=None
+  self.home_button=self.settings_button=self.about_button=self.notice_panel=self.notice_title=None
+  self.warning=self.message=self.tray_notice=self.pages=self.recovery_title=self.recovery_hint=None
+  self.list=self.other_list=self.other=self.more_main=self.more_other=self.inventory_notice=None
+  self.auto=self.emergency=self.settings_label=self.apply_button=self.language_label=None
+  self.language_options=self.language_select=self.renderer_label=self.renderer_options=None
+  self.renderer_select=self.renderer_hint=self.maintenance=self.integration_label=None
+  self.detail=self.close_button=self.notice_style=None
  def show_about(self,*_):
-  dialog=Gtk.Window(title=self._('About Memory Rescue'),transient_for=self.window,modal=True,resizable=False)
+  dialog=Gtk.Window(title=self._('About Memory Rescue'),transient_for=self.window,modal=True,destroy_with_parent=True,resizable=False)
   dialog.set_icon_name('io.github.memoryrescue')
   box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10,margin_top=24,margin_bottom=24,margin_start=32,margin_end=32);dialog.set_child(box)
   icon=Gtk.Image.new_from_icon_name('io.github.memoryrescue');icon.set_pixel_size(96);box.append(icon)
@@ -439,10 +527,12 @@ class Rescue(Gtk.Application):
   close=Gtk.Button(label=self._('Close'));close.connect('clicked',lambda *_:dialog.close());box.append(close)
   dialog.present()
  def tray_available(self,available):
+  self.tray_ready=available
+  if self.window is None:return
   self.tray_notice.set_text('' if available else self._('Tray host unavailable. Memory Rescue is still running; reopen it from the application menu.'))
  def request_quit(self):
-  self.window.present()
   if self.quitting:return
+  self.present_window()
   if self.required:self.set_message('Finish memory recovery before quitting Memory Rescue.');return
   if self.applying:self.set_message('Wait for settings to finish saving before quitting.');return
   if not self.connected or not may_quit(self.snapshot):
@@ -464,6 +554,7 @@ class Rescue(Gtk.Application):
   self.quit();return False
  def export_logs(self,*_):
   def choose(text):
+   if self.window is None:return
    dialog=Gtk.FileChooserNative(title=self._('Export Memory Rescue logs'),transient_for=self.window,action=Gtk.FileChooserAction.SAVE,accept_label=self._('Save'),cancel_label=self._('Cancel'));dialog.set_current_name('memory-rescue-events.jsonl')
    def response(d,r):
     if r==Gtk.ResponseType.ACCEPT:

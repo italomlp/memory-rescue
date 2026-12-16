@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.20.0
+## 0.2.0
 
 - Show GNOME applications and window counts alongside verified process scopes. Explain unavailable actions and preserve access to process groups when the window inventory is unavailable.
 - Identify the Memory Rescue window by its installed desktop entry in GNOME X11 and Wayland.
+- Add a per-user Cairo renderer option and create the GTK window when opened or required for recovery. Release the window when it is hidden.
 
 ## 0.1.10
 

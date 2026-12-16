@@ -138,6 +138,12 @@ class Smoke(Rescue):
    exited.wait(.1);release.set();read.join(3);quit_thread.join(3)
    assert not read.is_alive() and not quit_thread.is_alive() and server['suspended']
    frontend_module.client.status=forbidden;frontend_module.client.call=forbidden
+   self.quitting=False
+   self.hide_window()
+   assert self.window is None and not self.rows
+   self.fixture['dialog_required']=True;self.fixture['can_close']=False
+   self.render(copy.deepcopy(self.fixture))
+   assert self.window is not None and self.window.get_visible() and self.required
    print('GTK recovery/settings/sorting/grouping/focus/pagination/lifecycle checks passed',flush=True)
   except BaseException:
    import traceback;traceback.print_exc();self.failed=True
