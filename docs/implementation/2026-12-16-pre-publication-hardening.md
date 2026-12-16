@@ -30,6 +30,7 @@ Branch: `bugfix/pre-publication-security-hardening` (based on `v0.2.0` / `e6f79f
   - `ExportEvents` per-UID cooldown verified (1st ok, immediate 2nd denied, 3rd after 1.1s ok)
   - Disposable `app.slice` `Gio.Application` scope passed pause, resume, and end-to-end native GTK Quit delivery under the hardened `128 MiB` `RLIMIT_AS` helper
   - Cross-user `quit_at` isolation confirmed (`demo` saw entry; `nobody` and `root` saw `{}`) and post-exit pruning confirmed
+  - Controlled automatic intervention checks (temporary custom thresholds, >1 GiB free RAM throughout): `mode=pause` auto-froze a 250 MiB disposable scope and allowed non-override `resume` after pressure relief; `mode=emergency` auto force-quit only the 300 MiB disposable scope (`kills_this_incident=1`, exit status 137) while keeping the 64 MiB scope alive
 
 ## Remaining Pre-Publication Items (Manual / Out-of-Code)
 
